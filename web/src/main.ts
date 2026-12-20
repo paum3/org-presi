@@ -5,6 +5,7 @@ import { Camera, View } from './camera';
 import { Xf, clamp, compose, toLocal } from './geometry';
 import type { FocusMsg, PNode, State } from './types';
 import { createOrgEditor, OrgEditor } from './editor';
+import { flipPdf, mountPdf, pdfUrl } from './pdf';
 
 // ---------------------------------------------------------------- DOM
 
@@ -29,6 +30,9 @@ const clientId = Math.random().toString(36).slice(2, 10);
 let seq = 0;
 let firstState = true;
 let mode: Mode = 'edit';
+/** State embedded by M-x org-prezi-export: no Emacs, presentation only. */
+const embedded = (window as unknown as { PREZI_STATE?: State }).PREZI_STATE;
+const isStatic = !!embedded;
 const opts = { links: true, cables: true, follow: true, notes: false };
 
 const nodes = new Map<string, PNode>();
@@ -36,6 +40,8 @@ const els = new Map<string, HTMLElement>();
 const sizes = new Map<string, { w: number; h: number }>();
 const worldXf = new Map<string, Xf>();
 const overrides = new Map<string, Override>();
+/** Sizes set with the resize handles and not yet confirmed by Emacs. */
+const sizeOverrides = new Map<string, { w: number; h: number | null; seq: number }>();
 let auto = new Map<string, { x: number; y: number }>();
 let path: string[] = [];
 let step = -1;
@@ -140,6 +146,27 @@ function mediaHtml(n: PNode): string | null {
       return `<div class="embed" data-kind="vimeo" data-src="${src}"
         style="background-image:url(https://vumbnail.com/${src}.jpg)">
         <button class="play" aria-label="Prehrať">▶</button></div>`;
+    case 'web': {
+      let host = m.src;
+      try {
+        host = new URL(m.src).host;
+      } catch {
+        /* keep the raw URL */
+      }
+      const inner = m.thumb
+        ? `<img src="${esc(m.thumb)}" alt="${esc(host)}" draggable="false">`
+        : `<span class="webshot-msg">${m.status === 'failed' ? 'Náhľad sa nepodaril' : 'Načítavam náhľad…'}<br>${esc(host)}</span>`;
+      return `<div class="webshot${m.thumb ? '' : ' empty'}" data-href="${src}" title="${src}">${inner}
+        <button class="webshot-open" data-href="${src}" title="Otvoriť stránku">↗</button></div>`;
+    }
+    case 'pdf':
+      return `<div class="pdf" data-src="${src}" data-data="${esc(m.data ?? '')}"><canvas></canvas>
+        <div class="pdf-bar">
+          <button data-pdf="prev" title="Predchádzajúca strana (↑)">‹</button>
+          <span class="pdf-page">…</span>
+          <button data-pdf="next" title="Ďalšia strana (↓)">›</button>
+          <button data-pdf="full" title="Celá obrazovka s prehliadačom PDF">⛶</button>
+        </div></div>`;
   }
   return null;
 }
@@ -157,7 +184,10 @@ const resizeObserver = new ResizeObserver((entries) => {
       changed = true;
     }
   }
-  if (changed) drawEdges();
+  if (changed) {
+    drawEdges();
+    placeLinkHandle();
+  }
 });
 
 function renderNode(n: PNode) {
@@ -171,17 +201,25 @@ function renderNode(n: PNode) {
     els.set(n.id, el);
     resizeObserver.observe(el);
   }
-  const key = JSON.stringify([n.title, n.type, n.media, n.html, n.tags, n.w, n.h]);
+  const so = sizeOverrides.get(n.id);
+  const key = JSON.stringify([n.title, n.type, n.media, n.html, n.tags, n.w, n.h, so?.w, so?.h]);
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   el.dataset.base = ['node', `type-${n.type}`, ...n.tags.map((t) => `tag-${t}`)].join(' ');
   el.className = el.dataset.base;
-  el.style.width = `${defaultWidth(n)}px`;
-  el.style.minHeight = n.h ? `${n.h}px` : '';
+  setNodeSize(el, so?.w ?? defaultWidth(n), so ? so.h : n.h);
   el.querySelector('.title')!.textContent = n.title;
   const body = el.querySelector('.body') as HTMLElement;
   body.innerHTML = mediaHtml(n) ?? n.html;
+  const pdf = body.querySelector<HTMLElement>('.pdf');
+  if (pdf) mountPdf(pdf, n.id);
   renderMath(body);
+}
+
+/** Width and (minimum) height of a node, i.e. PZ_W / PZ_H. */
+function setNodeSize(el: HTMLElement, w: number, h: number | null) {
+  el.style.width = `${w}px`;
+  el.style.minHeight = h ? `${h}px` : '';
 }
 
 function renderMath(el: HTMLElement) {
@@ -203,8 +241,96 @@ function layout() {
     el.style.transform = `translate(${xf.x}px, ${xf.y}px) rotate(${xf.r}deg) scale(${xf.s}) translate(-50%, -50%)`;
     el.style.zIndex = String(nodes.get(id)!.level);
   }
+  placeTitle();
   drawEdges();
   updateLOD();
+}
+
+// ---------------------------------------------------------------- canvas settings
+
+const titleEl = $('#pz-title');
+let settings: Record<string, string> = {};
+/** Centre and half size of the canvas title in world units, when shown. */
+let titleBox: { x: number; y: number; w: number; h: number } | null = null;
+
+const num = (v: string | undefined, d: number) => {
+  const n = parseFloat(v ?? '');
+  return Number.isFinite(n) ? n : d;
+};
+const isOff = (v: string | undefined) => /^(no|nil|none|off|hide|false)$/i.test((v ?? '').trim());
+/** Keep a setting from breaking out of a CSS / SVG attribute value. */
+const cssSafe = (v: string | undefined) => (v ?? '').replace(/["'<>;{}\\]/g, '').trim();
+
+/**
+ * Background colour, a grid of "pixels" and the canvas title, from the
+ * #+PROPERTY: PZ_… lines of the Org file.
+ */
+function applySettings(s: State) {
+  settings = s.settings ?? {};
+  const html = document.documentElement;
+  const root = html.style;
+  // PZ_THEME picks one of the :root[data-theme=…] blocks in style.css.
+  const theme = cssSafe(settings.PZ_THEME).toLowerCase();
+  if (theme && theme !== 'paper' && theme !== 'default') html.dataset.theme = theme;
+  else delete html.dataset.theme;
+  const set = (name: string, v: string) => (v ? root.setProperty(name, v) : root.removeProperty(name));
+  const bg = cssSafe(settings.PZ_BG);
+  const fg = cssSafe(settings.PZ_FG);
+  set('--bg', bg);
+  set('--dot', fg);
+  // PZ_RADIUS: corner rounding of the nodes in px (0 = square corners).
+  const radius = num(settings.PZ_RADIUS, NaN);
+  set('--radius', Number.isFinite(radius) ? `${Math.max(0, radius)}px` : '');
+
+  // Grid defaults come from the theme (--grid, --dot-size, --dot-shape).
+  const css = getComputedStyle(html);
+  const cssVar = (name: string) => css.getPropertyValue(name).trim();
+  // PZ_GRID: "22" or "40 20" (horizontal, vertical spacing in px); "none" hides it.
+  const [gx, gy] = (settings.PZ_GRID ?? '').trim().split(/\s+/).map((v) => num(v, NaN));
+  const sx = Number.isFinite(gx) ? gx : num(cssVar('--grid'), 22);
+  const sy = Number.isFinite(gy) ? gy : sx;
+  // A dot larger than the spacing would fill the whole canvas.
+  const dot = Math.min(num(settings.PZ_DOT, num(cssVar('--dot-size'), 2)), sx, sy);
+  if (isOff(settings.PZ_GRID) || sx <= 0 || sy <= 0 || dot <= 0) {
+    viewport.style.backgroundImage = 'none';
+  } else {
+    const color = cssSafe(fg || cssVar('--dot'));
+    const square = /^(square|pixel|rect)/i.test(settings.PZ_DOT_SHAPE || cssVar('--dot-shape'));
+    const mark = square
+      ? `<rect x="${sx / 2 - dot / 2}" y="${sy / 2 - dot / 2}" width="${dot}" height="${dot}" shape-rendering="crispEdges"/>`
+      : `<circle cx="${sx / 2}" cy="${sy / 2}" r="${dot / 2}"/>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${sx}" height="${sy}" fill="${color}">${mark}</svg>`;
+    viewport.style.backgroundImage = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+    viewport.style.backgroundSize = `${sx}px ${sy}px`;
+  }
+
+  // PZ_TITLE: hide it with "no", or give a different text than #+TITLE.
+  const custom = settings.PZ_TITLE?.trim();
+  const text = isOff(custom) ? '' : custom || s.docTitle || '';
+  titleEl.hidden = !text;
+  titleEl.textContent = text;
+  titleEl.style.fontSize = `${num(settings.PZ_TITLE_SIZE, 160)}px`;
+  titleEl.style.color = cssSafe(settings.PZ_TITLE_COLOR);
+  titleEl.style.fontFamily = cssSafe(settings.PZ_TITLE_FONT);
+}
+
+/** Put the title at PZ_TITLE_X/Y, or centred above all nodes. */
+function placeTitle() {
+  if (titleEl.hidden) {
+    titleBox = null;
+    return;
+  }
+  const w = titleEl.offsetWidth / 2;
+  const h = titleEl.offsetHeight / 2;
+  let x = num(settings.PZ_TITLE_X, NaN);
+  let y = num(settings.PZ_TITLE_Y, NaN);
+  if (Number.isNaN(x) || Number.isNaN(y)) {
+    const b = nodesBounds();
+    if (Number.isNaN(x)) x = b ? (b.x0 + b.x1) / 2 : 0;
+    if (Number.isNaN(y)) y = b ? b.y0 - h * 1.6 : 0;
+  }
+  titleBox = { x, y, w, h };
+  titleEl.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
 }
 
 /** Semantic zoom: show detail according to the on-screen size of each node. */
@@ -235,11 +361,51 @@ function placeLinkHandle() {
   const el = id ? els.get(id) : undefined;
   const show = mode === 'edit' && !!xf && !!el && !editing && !el.classList.contains('tiny') && !drag?.linkFrom;
   linkHandle.hidden = !show;
+  placeResizeHandles(show ? id : null);
   if (!show) return;
   const h = halfSize(id!);
   const r = (xf!.r * Math.PI) / 180;
   const p = cam.worldToScreen(xf!.x + h.w * Math.cos(r), xf!.y + h.w * Math.sin(r));
-  linkHandle.style.transform = `translate(${p.x + 16}px, ${p.y}px) translate(-50%, -50%)`;
+  linkHandle.style.transform = `translate(${p.x + 26}px, ${p.y}px) translate(-50%, -50%)`;
+}
+
+/** Handles on the right edge, bottom edge and bottom-right corner. */
+const resizeHandles = [...document.querySelectorAll<HTMLElement>('.rz-handle')];
+function placeResizeHandles(id: string | null) {
+  const xf = id ? worldXf.get(id) : undefined;
+  for (const el of resizeHandles) {
+    el.hidden = !xf;
+    if (!xf) continue;
+    const h = halfSize(id!);
+    const dir = el.dataset.rz!;
+    const lx = dir.includes('e') ? h.w : 0;
+    const ly = dir.includes('s') ? h.h : 0;
+    const r = (xf.r * Math.PI) / 180;
+    const p = cam.worldToScreen(
+      xf.x + lx * Math.cos(r) - ly * Math.sin(r),
+      xf.y + lx * Math.sin(r) + ly * Math.cos(r),
+    );
+    el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
+  }
+}
+
+/** Write a size set with the resize handles to Org (PZ_W / PZ_H). */
+async function commitSize(id: string, keys: ('w' | 'h')[]) {
+  const o = sizeOverrides.get(id);
+  if (!o) return;
+  const mine = ++seq;
+  o.seq = mine;
+  const op: Record<string, unknown> = { op: 'transform', id, seq: mine };
+  for (const k of keys) if (o[k] != null) op[k] = Math.round(o[k]!);
+  if (!(await sendOp(op)) && sizeOverrides.get(id) === o) {
+    sizeOverrides.delete(id);
+    const n = nodes.get(id);
+    const el = els.get(id);
+    if (n && el) {
+      el.dataset.key = '';
+      renderNode(n);
+    }
+  }
 }
 
 // ---------------------------------------------------------------- edges
@@ -339,7 +505,8 @@ function viewForNode(id: string, topInset = 0): View {
   return { x: xf.x + d * -Math.sin(r), y: xf.y + d * Math.cos(r), k, r: xf.r };
 }
 
-function overviewView(): View {
+/** World bounding box of the visible nodes, or null when there are none. */
+function nodesBounds() {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const id of worldXf.keys()) {
     if (mode === 'present' && nodes.get(id)!.tags.includes('hidden')) continue;
@@ -349,6 +516,18 @@ function overviewView(): View {
     x1 = Math.max(x1, xf.x + h.w);
     y0 = Math.min(y0, xf.y - h.h);
     y1 = Math.max(y1, xf.y + h.h);
+  }
+  return isFinite(x0) ? { x0, y0, x1, y1 } : null;
+}
+
+function overviewView(): View {
+  const b = nodesBounds();
+  let x0 = b?.x0 ?? Infinity, y0 = b?.y0 ?? Infinity, x1 = b?.x1 ?? -Infinity, y1 = b?.y1 ?? -Infinity;
+  if (titleBox) {
+    x0 = Math.min(x0, titleBox.x - titleBox.w);
+    x1 = Math.max(x1, titleBox.x + titleBox.w);
+    y0 = Math.min(y0, titleBox.y - titleBox.h);
+    y1 = Math.max(y1, titleBox.y + titleBox.h);
   }
   if (!isFinite(x0)) return { x: 0, y: 0, k: 1, r: 0 };
   const k = Math.min((cam.W * 0.9) / (x1 - x0), (cam.H * 0.9) / (y1 - y0));
@@ -459,6 +638,7 @@ function applyState(s: State) {
   // stops our own edits from bouncing back while they are in flight.
   const ack = s.acks?.[clientId] ?? 0;
   for (const [id, o] of overrides) if (o.seq <= ack) overrides.delete(id);
+  for (const [id, o] of sizeOverrides) if (o.seq <= ack) sizeOverrides.delete(id);
 
   for (const [id, seqNo] of pendingCreates) if (seqNo <= ack) pendingCreates.delete(id);
   const pending = [...pendingCreates.keys()].map((id) => nodes.get(id)).filter(Boolean) as PNode[];
@@ -482,6 +662,7 @@ function applyState(s: State) {
   path = s.nodes.filter((n) => !n.tags.includes('hidden')).map((n) => n.id);
   if (step >= path.length) step = path.length - 1;
   document.title = s.title;
+  applySettings(s);
   layout();
   updateChrome();
   setStatus(`${s.file} · v${s.version}`);
@@ -529,6 +710,8 @@ interface Drag {
   linkFrom: string | null;
   /** Shift-drag: new parent under the pointer (null = top level, undefined = plain move). */
   reparent?: string | null;
+  /** Dragging a resize handle of node `id`; w0/h0 is the size at the start. */
+  resize?: { id: string; dir: string; w0: number; h0: number };
 }
 let dropTarget: string | null = null;
 const linkPreview = document.getElementById('link-preview') as unknown as SVGPathElement;
@@ -554,6 +737,8 @@ function setDropTarget(id: string | null) {
   updateLOD();
 }
 let drag: Drag | null = null;
+/** The last press turned into a drag/pan, so its click must not open links. */
+let draggedSinceDown = false;
 let lastClick: { id: string; t: number } | null = null;
 
 const interactive = (t: Element) =>
@@ -561,10 +746,29 @@ const interactive = (t: Element) =>
 
 viewport.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
+  draggedSinceDown = false;
   const target = e.target as Element;
   if (editing && !target.closest('.node.editing')) saveEdit();
   if (interactive(target)) return;
   closeEdgeMenu();
+  const handle = target.closest<HTMLElement>('.rz-handle');
+  const handleEl = handle && selected ? els.get(selected) : undefined;
+  if (handle && handleEl && mode === 'edit') {
+    drag = {
+      edge: null,
+      linkFrom: null,
+      pointer: e.pointerId,
+      sx: e.clientX,
+      sy: e.clientY,
+      moved: false,
+      nodeId: null,
+      start: null,
+      onTitle: false,
+      resize: { id: selected!, dir: handle.dataset.rz!, w0: handleEl.offsetWidth, h0: handleEl.offsetHeight },
+    };
+    viewport.setPointerCapture(e.pointerId);
+    return;
+  }
   const nodeEl = target.closest<HTMLElement>('.node');
   const hit = target.closest<SVGPathElement>('.edge-hit');
   const linkFrom =
@@ -594,6 +798,29 @@ viewport.addEventListener('pointermove', (e) => {
   const dy = e.clientY - drag.sy;
   if (!drag.moved && Math.hypot(dx, dy) < 4) return;
   drag.moved = true;
+  draggedSinceDown = true;
+  if (drag.resize) {
+    // Grow symmetrically around the centre, so the node keeps its position
+    // (and its children theirs); the dragged edge follows the pointer.
+    const { id, dir, w0, h0 } = drag.resize;
+    const n = nodes.get(id);
+    const el = els.get(id);
+    const xf = worldXf.get(id);
+    if (!n || !el || !xf) return;
+    const d = cam.screenDelta(dx, dy);
+    const r = (xf.r * Math.PI) / 180;
+    const lx = (d.x * Math.cos(r) + d.y * Math.sin(r)) / xf.s;
+    const ly = (-d.x * Math.sin(r) + d.y * Math.cos(r)) / xf.s;
+    const prev = sizeOverrides.get(id);
+    const w = dir.includes('e') ? Math.max(60, w0 + 2 * lx) : prev?.w ?? defaultWidth(n);
+    const h = dir.includes('s') ? Math.max(30, h0 + 2 * ly) : prev ? prev.h : n.h;
+    sizeOverrides.set(id, { w, h, seq: Infinity });
+    setNodeSize(el, w, h);
+    setStatus(`Veľkosť: ${Math.round(w)} × ${Math.round(h ?? el.offsetHeight)}`);
+    viewport.classList.add('dragging');
+    layout();
+    return;
+  }
   if (drag.linkFrom) {
     // Rubber band from the source node to the pointer.
     const a = worldXf.get(drag.linkFrom)!;
@@ -635,6 +862,16 @@ viewport.addEventListener('pointerup', (e) => {
   viewport.classList.remove('dragging');
   const target = dropTarget;
   setDropTarget(null);
+  if (d.resize) {
+    if (d.moved) {
+      const keys: ('w' | 'h')[] = [];
+      if (d.resize.dir.includes('e')) keys.push('w');
+      if (d.resize.dir.includes('s')) keys.push('h');
+      commitSize(d.resize.id, keys);
+    }
+    placeLinkHandle();
+    return;
+  }
   if (d.linkFrom) {
     linkPreview.style.display = 'none';
     placeLinkHandle();
@@ -745,6 +982,21 @@ viewport.addEventListener('click', (e) => {
     }
     return;
   }
+  // Web page screenshot: the ↗ button always, the picture itself in present mode.
+  const shot = t.closest<HTMLElement>('.webshot-open') ??
+    (mode === 'present' && !draggedSinceDown ? t.closest<HTMLElement>('.webshot') : null);
+  if (shot) {
+    window.open(shot.dataset.href!, '_blank', 'noopener');
+    return;
+  }
+  const pdfBtn = t.closest<HTMLElement>('[data-pdf]');
+  const pdfBox = pdfBtn?.closest<HTMLElement>('.pdf');
+  if (pdfBtn && pdfBox) {
+    const what = pdfBtn.dataset.pdf;
+    if (what === 'full') openPdfOverlay(pdfUrl(pdfBox));
+    else flipPdf(pdfBox, what === 'next' ? 1 : -1);
+    return;
+  }
   const embed = t.closest<HTMLElement>('.embed');
   if (embed && !embed.querySelector('iframe')) {
     const src = encodeURIComponent(embed.dataset.src!);
@@ -756,12 +1008,41 @@ viewport.addEventListener('click', (e) => {
   }
 });
 
+// ---------------------------------------------------------------- PDF viewer overlay
+
+// The full-screen view uses the browser's own PDF viewer (search, outline,
+// zoom, presentation mode) opened at the page shown in the node.
+const pdfOverlay = $('#pdf-overlay');
+const pdfFrame = pdfOverlay.querySelector('iframe') as HTMLIFrameElement;
+function openPdfOverlay(url: string) {
+  pdfFrame.src = url;
+  pdfOverlay.hidden = false;
+  pdfOverlay.requestFullscreen?.().catch(() => {});
+}
+function closePdfOverlay() {
+  if (pdfOverlay.hidden) return;
+  pdfOverlay.hidden = true;
+  pdfFrame.src = 'about:blank';
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+pdfOverlay.querySelector('.close')!.addEventListener('click', closePdfOverlay);
+// Esc leaves browser full screen; take the overlay down with it.
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement) closePdfOverlay();
+});
+
+/** The PDF box of the selected node (edit) or the current step (present). */
+function activePdf() {
+  const id = mode === 'present' ? path[step] : selected;
+  return id ? els.get(id)?.querySelector<HTMLElement>('.pdf') ?? null : null;
+}
+
 // ---------------------------------------------------------------- toolbar & keys
 
 function action(name: string) {
   switch (name) {
     case 'mode':
-      setMode(mode === 'edit' ? 'present' : 'edit');
+      if (!isStatic) setMode(mode === 'edit' ? 'present' : 'edit');
       break;
     case 'overview':
       step = -1;
@@ -839,6 +1120,15 @@ window.addEventListener('keydown', (e) => {
   }
   if ((e.target as Element).closest('input, textarea, [contenteditable]')) return;
   if (!edgeMenu.hidden && e.key === 'Escape') return closeEdgeMenu();
+  if (!pdfOverlay.hidden && e.key === 'Escape') return closePdfOverlay();
+  // ↑ / ↓ turn the pages of the selected / current PDF node.
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const pdf = activePdf();
+    if (pdf) {
+      e.preventDefault();
+      return flipPdf(pdf, e.key === 'ArrowDown' ? 1 : -1);
+    }
+  }
   if (mode === 'edit' && e.key === 'Tab' && !e.shiftKey) {
     e.preventDefault();
     return action('child');
@@ -1306,6 +1596,10 @@ linkPop.querySelector('[data-unlink]')!.addEventListener('click', () => {
 cam.apply();
 updateChrome();
 // A static export embeds the state; otherwise talk to Emacs.
-const embedded = (window as unknown as { PREZI_STATE?: State }).PREZI_STATE;
-if (embedded) applyState(embedded);
-else connect();
+if (embedded) {
+  document.body.classList.add('static');
+  opts.follow = false;
+  applyState(embedded);
+  setMode('present');
+  setStatus('');
+} else connect();

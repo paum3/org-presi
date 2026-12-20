@@ -1,4 +1,13 @@
 #+TITLE: org-prezi – ukážka
+#+PROPERTY: PZ_BG #eeeeee
+#+PROPERTY: PZ_FG #123123
+#+PROPERTY: PZ_GRID 30
+#+PROPERTY: PZ_DOT 2
+#+PROPERTY: PZ_DOT_SHAPE square
+#+PROPERTY: PZ_TITLE_SIZE 200
+#+PROPERTY: PZ_TITLE_COLOR #e0a400
+#+PROPERTY: PZ_TITLE_X 0
+#+PROPERTY: PZ_TITLE_Y -600
 
 * Vitajte v org-prezi
 :PROPERTIES:
@@ -25,12 +34,12 @@ Privítať publikum, predstaviť sa.
 :PZ_SCALE: 0.8
 :END:
 Obrázok je uzol, ktorého telo tvorí iba odkaz na súbor.
-
+ahoj
 *** Hory
 :PROPERTIES:
 :ID:       demo-hory
-:PZ_X:     -260
-:PZ_Y:     520
+:PZ_X:     -236.886
+:PZ_Y:     277.848
 :PZ_SCALE: 0.6
 :PZ_ROT:   -6
 :END:
@@ -39,8 +48,8 @@ Obrázok je uzol, ktorého telo tvorí iba odkaz na súbor.
 *** Mesto
 :PROPERTIES:
 :ID:       demo-mesto
-:PZ_X:     260
-:PZ_Y:     520
+:PZ_X:     121.599
+:PZ_Y:     497.208
 :PZ_SCALE: 0.6
 :PZ_ROT:   5
 :END:
@@ -49,8 +58,8 @@ Obrázok je uzol, ktorého telo tvorí iba odkaz na súbor.
 ** Video
 :PROPERTIES:
 :ID:       demo-video
-:PZ_X:     0
-:PZ_Y:     700
+:PZ_X:     -226.481
+:PZ_Y:     831.193
 :PZ_SCALE: 0.8
 :END:
 Video z YouTube a Vimea sa prehrá až po kliknutí.
@@ -67,8 +76,8 @@ Video z YouTube a Vimea sa prehrá až po kliknutí.
 ** Matematika
 :PROPERTIES:
 :ID:       demo-latex
-:PZ_X:     700
-:PZ_Y:     650
+:PZ_X:     -2142.806
+:PZ_Y:     834.414
 :PZ_SCALE: 0.8
 :PZ_EDGE_STYLE: dashed
 :END:
@@ -81,8 +90,8 @@ Späť na [[id:demo-uvod][úvod]].
 ** Kód a tabuľka
 :PROPERTIES:
 :ID:       demo-kod
-:PZ_X:     1400
-:PZ_Y:     650
+:PZ_X:     464.652
+:PZ_Y:     804.461
 :PZ_SCALE: 0.8
 :PZ_W:     460
 :END:
@@ -139,3 +148,10 @@ Uzol bez =ID= – dostane ho, až keď ho prvýkrát presuniete.
 :PZ_Y:     0
 :END:
 V prezentácii sa preskočí, v režime úprav je viditeľný.
+* Nový uzol
+:PROPERTIES:
+:ID:       3a4354a9-a324-4c65-909e-42440174198f
+:PZ_X:     -229.781
+:PZ_Y:     -790.508
+:PZ_SCALE: 4
+:END:

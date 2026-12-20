@@ -55,6 +55,19 @@
 (defconst org-prezi--source-dir
   (file-name-directory (or load-file-name buffer-file-name default-directory)))
 
+(defcustom org-prezi-screenshot-dir
+  (expand-file-name "org-prezi-shots" temporary-file-directory)
+  "Where screenshots of linked web pages are stored."
+  :type 'directory)
+
+(defcustom org-prezi-screenshot-size '(1280 . 800)
+  "Browser window size (WIDTH . HEIGHT) for web page screenshots."
+  :type '(cons integer integer))
+
+(defcustom org-prezi-screenshot-function #'org-prezi-screenshot-auto
+  "Function (URL FILE WIDTH HEIGHT) returning the command that saves a PNG."
+  :type 'function)
+
 (defcustom org-prezi-web-dir
   (expand-file-name "../web/dist/" org-prezi--source-dir)
   "Directory containing the built web application."
@@ -67,6 +80,7 @@
 (defconst org-prezi--mime-types
   '(("html" . "text/html; charset=utf-8")
     ("js" . "text/javascript; charset=utf-8")
+    ("mjs" . "text/javascript; charset=utf-8")
     ("css" . "text/css; charset=utf-8")
     ("json" . "application/json")
     ("svg" . "image/svg+xml") ("png" . "image/png")
@@ -130,9 +144,18 @@ next heading of any level, so sub-headings are never included."
                                             (or (buffer-file-name) default-directory))))))
 
 (defun org-prezi--media (body)
-  "If BODY consists of a single link to media, return (KIND . SRC)."
-  (when (string-match "\\`\\[\\[\\([^]]+\\)\\]\\(?:\\[[^]]*\\]\\)?\\]\\'" body)
+  "If BODY consists of a single link to media, return (KIND . SRC).
+The link may be bracketed, [[URL]] or [[URL][desc]], or a bare URL."
+  (when (or (string-match "\\`\\[\\[\\([^]]+\\)\\]\\(?:\\[[^]]*\\]\\)?\\]\\'" body)
+            (string-match "\\`\\(https?://[^ \t\n]+\\)\\'" body))
     (let ((link (match-string 1 body)))
+      ;; [[mpv:URL]] – a link meant for mpv in Emacs; play it here as well.
+      (when (string-match "\\`mpv:\\(.*\\)\\'" link)
+        (setq link (match-string 1 link)))
+      ;; Wikimedia Commons file page -> the file itself (served via a redirect).
+      (when (string-match "\\`https?://commons\\.wikimedia\\.org/wiki/File:\\([^#?]+\\)" link)
+        (setq link (concat "https://commons.wikimedia.org/wiki/Special:FilePath/"
+                           (match-string 1 link))))
       (cond
        ((string-match (concat "youtube\\.com/watch\\?\\(?:.*&\\)?v=\\([A-Za-z0-9_-]+\\)"
                               "\\|youtu\\.be/\\([A-Za-z0-9_-]+\\)"
@@ -141,6 +164,22 @@ next heading of any level, so sub-headings are never included."
         (cons "youtube" (or (match-string 1 link) (match-string 2 link) (match-string 3 link))))
        ((string-match "vimeo\\.com/\\(?:.*/\\)?\\([0-9]+\\)" link)
         (cons "vimeo" (match-string 1 link)))
+       ;; PDF, optionally with a start page: [[book:book.pdf::42]]
+       ((let ((case-fold-search t))
+          (string-match "\\`\\(book:\\|file:\\|pdf:\\|docview:\\)?\\([^:]+\\.pdf\\)\\(?:::\\([0-9]+\\)\\)?\\'" link))
+        (let* ((book (equal (downcase (or (match-string 1 link) "")) "book:"))
+               (page (match-string 3 link))
+               (file (match-string 2 link))
+               ;; book: paths are relative to the user's `books-directory'.
+               (file (if (and book (bound-and-true-p books-directory))
+                         (expand-file-name file books-directory)
+                       file)))
+          (cons "pdf" (concat (org-prezi--file-url file)
+                              (if page (concat "#page=" page) "")))))
+       ((let ((case-fold-search t))
+          (string-match "\\`\\(https?://[^ ]+\\.pdf\\)\\(?:#page=\\([0-9]+\\)\\)?\\'" link))
+        (cons "pdf" (concat (match-string 1 link)
+                            (if (match-string 2 link) (concat "#page=" (match-string 2 link)) ""))))
        ((string-match "\\`\\(?:file:\\)?\\([^:]+\\.\\([A-Za-z0-9]+\\)\\)\\'" link)
         (let ((file (match-string 1 link))
               (ext (downcase (match-string 2 link))))
@@ -148,8 +187,116 @@ next heading of any level, so sub-headings are never included."
                  (cons "image" (org-prezi--file-url file)))
                 ((member ext '("mp4" "m4v" "webm" "ogv" "mov"))
                  (cons "video" (org-prezi--file-url file))))))
-       ((string-match "\\`https?://.*\\.\\(png\\|jpe?g\\|gif\\|svg\\|webp\\)\\'" link)
-        (cons "image" link))))))
+       ((let ((case-fold-search t))
+          (string-match "\\`https?://.*\\.\\(png\\|jpe?g\\|gif\\|svg\\|webp\\|avif\\)\\'" link))
+        (cons "image" link))
+       ((let ((case-fold-search t))
+          (string-match "\\`https?://.*\\.\\(mp4\\|m4v\\|webm\\|ogv\\|mov\\)\\'" link))
+        (cons "video" link))
+       ;; Any other web page: shown as a screenshot of its top.
+       ((string-match-p "\\`https?://[^ \t\n]+\\'" link)
+        (cons "web" link))))))
+
+;;;; Web page screenshots
+
+(defvar org-prezi--shot-queue nil "Pending screenshots: list of (URL . FILE).")
+(defvar org-prezi--shot-process nil "The running screenshot process.")
+(defvar org-prezi--shot-status (make-hash-table :test 'equal)
+  "URL -> `loading' or `failed' (no entry once the file exists).")
+
+(defun org-prezi--shot-file (url)
+  "Screenshot file for URL."
+  (expand-file-name (concat (md5 url) ".png") org-prezi-screenshot-dir))
+
+(defcustom org-prezi-chromium-browsers
+  '("brave" "brave-browser" "chromium" "chromium-browser" "google-chrome-stable" "google-chrome")
+  "Chromium-based browsers tried, in order, for web page screenshots."
+  :type '(repeat string))
+
+(defun org-prezi-screenshot-auto (url file width height)
+  "Screenshot command with the first available browser.
+Chromium-based ones (Brave, Chromium, Chrome) first, then Firefox."
+  (let ((chrome (seq-find #'executable-find org-prezi-chromium-browsers)))
+    (cond (chrome (org-prezi-screenshot-chromium url file width height chrome))
+          ((executable-find "firefox") (org-prezi-screenshot-firefox url file width height))
+          (t (list (car org-prezi-chromium-browsers))))))
+
+(defun org-prezi-screenshot-chromium (url file width height &optional program)
+  "Command taking a WIDTHxHEIGHT screenshot of URL into FILE with PROGRAM.
+PROGRAM is a Chromium-based browser, by default Brave.  It runs headless
+with its own profile, so it works while the browser is open."
+  (let ((profile (expand-file-name "chromium-profile" org-prezi-screenshot-dir)))
+    (make-directory profile t)
+    (list (or program "brave") "--headless=new" "--disable-gpu" "--hide-scrollbars"
+          "--no-first-run" "--no-default-browser-check" "--mute-audio"
+          (concat "--user-data-dir=" profile)
+          (format "--window-size=%d,%d" width height)
+          (concat "--screenshot=" file) url)))
+
+(defun org-prezi-screenshot-firefox (url file width height)
+  "Command line taking a WIDTHxHEIGHT screenshot of URL into FILE with Firefox.
+Uses its own profile, so it works while your normal Firefox is open."
+  (let ((profile (expand-file-name "firefox-profile" org-prezi-screenshot-dir)))
+    (make-directory profile t)
+    (list "firefox" "--headless" "--no-remote" "--profile" profile
+          "--window-size" (format "%d,%d" width height)
+          "--screenshot" file url)))
+
+(defun org-prezi--shot-next ()
+  "Start the next queued screenshot, if none is running."
+  (unless (process-live-p org-prezi--shot-process)
+    (when-let* ((job (pop org-prezi--shot-queue)))
+      (let* ((url (car job)) (file (cdr job))
+             (cmd (funcall org-prezi-screenshot-function url file
+                           (car org-prezi-screenshot-size)
+                           (cdr org-prezi-screenshot-size))))
+        (if (not (executable-find (car cmd)))
+            (progn (puthash url 'failed org-prezi--shot-status)
+                   (message "org-prezi: %s not found, no screenshot" (car cmd))
+                   (org-prezi--shot-next))
+          (let ((proc (make-process
+                       :name "org-prezi-screenshot" :command cmd :noquery t
+                       :buffer nil :stderr (get-buffer-create "*org-prezi-screenshot*")
+                       :sentinel
+                       (lambda (p _)
+                         (unless (process-live-p p)
+                           (if (file-exists-p file)
+                               (remhash url org-prezi--shot-status)
+                             (puthash url 'failed org-prezi--shot-status))
+                           (setq org-prezi--shot-process nil)
+                           (org-prezi--schedule-broadcast)
+                           (org-prezi--shot-next))))))
+            (setq org-prezi--shot-process proc)
+            ;; A page that never finishes loading must not block the queue.
+            (run-with-timer 45 nil (lambda ()
+                                     (when (process-live-p proc)
+                                       (delete-process proc))))))))))
+
+(defun org-prezi--web-media (url)
+  "Media plist for web page URL; starts taking its screenshot when missing."
+  (let ((file (org-prezi--shot-file url)))
+    (cond
+     ((file-exists-p file)
+      (list :kind "web" :src url :thumb (org-prezi--file-url file) :status "ready"))
+     ((eq (gethash url org-prezi--shot-status) 'failed)
+      (list :kind "web" :src url :thumb :null :status "failed"))
+     (t
+      (unless (gethash url org-prezi--shot-status)
+        (make-directory org-prezi-screenshot-dir t)
+        (puthash url 'loading org-prezi--shot-status)
+        (setq org-prezi--shot-queue
+              (append org-prezi--shot-queue (list (cons url file))))
+        (org-prezi--shot-next))
+      (list :kind "web" :src url :thumb :null :status "loading")))))
+
+(defun org-prezi-refresh-screenshots ()
+  "Delete all cached web page screenshots; they are taken again."
+  (interactive)
+  (when (file-directory-p org-prezi-screenshot-dir)
+    (dolist (f (directory-files org-prezi-screenshot-dir t "\\.png\\'"))
+      (delete-file f)))
+  (clrhash org-prezi--shot-status)
+  (org-prezi--schedule-broadcast))
 
 (defconst org-prezi--id-link-re
   "\\[\\[id:\\([^]]+\\)\\]\\(?:\\[\\([^]]*\\)\\]\\)?\\]")
@@ -176,10 +323,18 @@ ID links become in-presentation links; TITLES maps IDs to titles."
                body t t)))
     (condition-case err
         (let ((org-export-with-broken-links 'mark))
-          (org-export-string-as
-           text 'html t
-           '(:with-toc nil :section-numbers nil :with-broken-links mark
-             :html-with-latex verbatim :with-sub-superscript {})))
+          ;; Absolute / ~ paths export as file:///…, which a web page may not
+          ;; load: serve them through /file/ instead.
+          (replace-regexp-in-string
+           "\\(src\\|href\\)=\"file://\\([^\"]+\\)\""
+           (lambda (m)
+             (format "%s=\"%s\"" (match-string 1 m)
+                     (org-prezi--file-url (url-unhex-string (match-string 2 m)))))
+           (org-export-string-as
+            text 'html t
+            '(:with-toc nil :section-numbers nil :with-broken-links mark
+              :html-with-latex verbatim :with-sub-superscript {}))
+           t t))
       (error (format "<pre class=\"pz-error\">%s\n\n%s</pre>"
                      (org-html-encode-plain-text (error-message-string err))
                      (org-html-encode-plain-text body))))))
@@ -236,7 +391,9 @@ ID links become in-presentation links; TITLES maps IDs to titles."
                          :w (org-prezi--num props "PZ_W")
                          :h (org-prezi--num props "PZ_H")
                          :type type
-                         :media (if media (list :kind (car media) :src (cdr media)) :null)
+                         :media (cond ((null media) :null)
+                                      ((equal (car media) "web") (org-prezi--web-media (cdr media)))
+                                      (t (list :kind (car media) :src (cdr media))))
                          :body body
                          :raw raw
                          :links (vconcat (org-prezi--links body))
@@ -262,16 +419,38 @@ ID links become in-presentation links; TITLES maps IDs to titles."
                 (org-plist-delete n :raw)))
             nodes)))
 
+(defun org-prezi--settings ()
+  "Presentation-wide settings from the lines before the first heading.
+Both `#+PROPERTY: PZ_BG #1e2230' and `#+PZ_BG: #1e2230' are accepted.
+Returns a hash table mapping upper-case names (\"PZ_BG\") to strings."
+  (let ((h (make-hash-table :test 'equal))
+        (case-fold-search t))
+    (org-with-wide-buffer
+     (goto-char (point-min))
+     (let ((limit (save-excursion
+                    (if (org-at-heading-p) (point)
+                      (outline-next-heading) (point)))))
+       (while (re-search-forward
+               (concat "^[ \t]*#\\+\\(?:property:[ \t]+\\(pz_[a-z0-9_]+\\)"
+                       "\\|\\(pz_[a-z0-9_]+\\):\\)[ \t]*\\(.*?\\)[ \t]*$")
+               limit t)
+         (puthash (upcase (or (match-string-no-properties 1)
+                              (match-string-no-properties 2)))
+                  (match-string-no-properties 3) h))))
+    h))
+
 (defun org-prezi--state ()
   "The full presentation state as a plist ready for `json-serialize'."
   (with-current-buffer org-prezi--buffer
-    (list :type "state"
-          :version (cl-incf org-prezi--version)
-          :file (buffer-name)
-          :title (or (cadr (assoc "TITLE" (org-collect-keywords '("TITLE"))))
-                     (buffer-name))
-          :acks org-prezi--acks
-          :nodes (vconcat (org-prezi--collect)))))
+    (let ((title (cadr (assoc "TITLE" (org-collect-keywords '("TITLE"))))))
+      (list :type "state"
+            :version (cl-incf org-prezi--version)
+            :file (buffer-name)
+            :title (or title (buffer-name))
+            :docTitle (or title :null)
+            :settings (org-prezi--settings)
+            :acks org-prezi--acks
+            :nodes (vconcat (org-prezi--collect))))))
 
 ;;;; Writing to the buffer
 
@@ -729,6 +908,140 @@ lines before and after the text and sub-headings are left untouched."
   "Open the presentation in the browser."
   (interactive)
   (browse-url (org-prezi-url)))
+
+;;;; Static export
+
+(defcustom org-prezi-static-template
+  (expand-file-name "../web/dist-static/index.html" org-prezi--source-dir)
+  "Single-file build of the web app used by `org-prezi-export'."
+  :type 'file)
+
+(defun org-prezi--export-copy (file media table)
+  "Copy FILE into directory MEDIA once; return its path relative to the export.
+TABLE maps source files to their exported names.  Nil when FILE is missing."
+  (when (file-regular-p file)
+    (or (gethash file table)
+        (let ((name (concat (substring (md5 file) 0 8) "-" (file-name-nondirectory file))))
+          (make-directory media t)
+          (copy-file file (expand-file-name name media) t)
+          (puthash file (concat "media/" name) table)))))
+
+(defun org-prezi--export-url (url media table base)
+  "Exported form of URL: files from disk are copied to MEDIA.
+BASE is the directory relative links are resolved against."
+  (let* ((hash (string-search "#" url))
+         (path (if hash (substring url 0 hash) url))
+         (frag (if hash (substring url hash) ""))
+         (file (cond
+                ((string-prefix-p "/file/" path)
+                 (decode-coding-string (url-unhex-string (substring path 6)) 'utf-8))
+                ;; relative link from the Org file, e.g. src="img/x.png"
+                ((and (not (string-match-p "\\`\\(?:[a-z][a-z0-9+.-]*:\\|/\\|#\\)" path))
+                      (not (string-empty-p path))
+                      (org-prezi--media-file-p path))
+                 (expand-file-name (url-unhex-string path) base))))
+         (new (and file (org-prezi--export-copy file media table))))
+    (if new (concat new frag) url)))
+
+(defun org-prezi--export-pdf-script (file media table)
+  "Write FILE as a script holding its bytes in base64 (see web/src/pdf.ts).
+Return its path relative to the export."
+  (let* ((rel (concat (or (gethash file table)
+                          (org-prezi--export-copy file media table))
+                      ".js"))
+         (coding-system-for-write 'binary))
+    (with-temp-file (expand-file-name rel (file-name-directory (directory-file-name media)))
+      (set-buffer-multibyte nil)
+      (insert-file-contents-literally file)
+      (base64-encode-region (point-min) (point-max) t)
+      (goto-char (point-min))
+      (insert (format "window.__preziPdf=window.__preziPdf||{};window.__preziPdf[%S]=\"" rel))
+      (goto-char (point-max))
+      (insert "\";\n"))
+    rel))
+
+(defun org-prezi--export-node (node media table base)
+  "NODE (a plist from `org-prezi--state') with its files exported."
+  (let* ((fix-html
+          (lambda (html)
+            (if (not (stringp html)) html
+              (replace-regexp-in-string
+               "\\(src\\|href\\|poster\\)=\"\\([^\"]*\\)\""
+               (lambda (m)
+                 (format "%s=\"%s\"" (match-string 1 m)
+                         (org-prezi--export-url (match-string 2 m) media table base)))
+               html t t))))
+         (node (copy-sequence node))
+         (m (plist-get node :media)))
+    (setq node (plist-put node :html (funcall fix-html (plist-get node :html))))
+    (setq node (plist-put node :notes (funcall fix-html (plist-get node :notes))))
+    (when (and m (not (eq m :null)))
+      (setq m (copy-sequence m))
+      (let ((src (plist-get m :src)) (kind (plist-get m :kind)))
+        (when (and (equal kind "pdf") (string-prefix-p "/file/" src))
+          (let ((file (decode-coding-string
+                       (url-unhex-string (substring src 6 (string-search "#" src))) 'utf-8)))
+            (when (file-regular-p file)
+              (setq m (plist-put m :data (org-prezi--export-pdf-script file media table))))))
+        (when (stringp src)
+          (setq m (plist-put m :src (org-prezi--export-url src media table base))))
+        (when (stringp (plist-get m :thumb))
+          (setq m (plist-put m :thumb (org-prezi--export-url (plist-get m :thumb) media table base)))))
+      (setq node (plist-put node :media m)))
+    node))
+
+;;;###autoload
+(defun org-prezi-export (dir)
+  "Export the current Org buffer as a static presentation into DIR.
+DIR gets index.html (the whole app and the presentation in one file;
+opens from disk without Emacs or a server) and media/ with the images,
+videos, PDFs and web page screenshots it uses."
+  (interactive
+   (list (read-directory-name
+          "Exportovať do: " nil nil nil
+          (concat (file-name-base (or (buffer-file-name) (buffer-name))) "-prezi/"))))
+  (unless (derived-mode-p 'org-mode) (user-error "Nie je to Org buffer"))
+  (unless (file-readable-p org-prezi-static-template)
+    (user-error "Chýba %s (spusti npm run build vo web/)" org-prezi-static-template))
+  (let* ((org-prezi--buffer (current-buffer))
+         (dir (file-name-as-directory (expand-file-name dir)))
+         (media (expand-file-name "media/" dir))
+         (base (file-name-directory (or (buffer-file-name) default-directory)))
+         (table (make-hash-table :test 'equal))
+         (state (org-prezi--state))
+         (deadline (+ (float-time) 180)))
+    ;; Wait for web page screenshots still being taken.
+    (when (or org-prezi--shot-queue (process-live-p org-prezi--shot-process))
+      (message "org-prezi: čakám na náhľady webových stránok…")
+      (while (and (or org-prezi--shot-queue (process-live-p org-prezi--shot-process))
+                  (< (float-time) deadline))
+        (accept-process-output nil 0.2))
+      (setq state (org-prezi--state)))
+    (make-directory dir t)
+    (when (file-directory-p media) (delete-directory media t))
+    (setq state (plist-put state :nodes
+                           (vconcat (mapcar (lambda (n) (org-prezi--export-node n media table base))
+                                            (plist-get state :nodes)))))
+    (setq state (plist-put state :acks (make-hash-table :test 'equal)))
+    (let* ((json (json-serialize state))
+           (json (if (multibyte-string-p json) json (decode-coding-string json 'utf-8)))
+           ;; "</script>" inside the data must not end the script element.
+           (json (replace-regexp-in-string "</" "<\\/" json t t))
+           (index (expand-file-name "index.html" dir))
+           (coding-system-for-write 'utf-8-unix))
+      (with-temp-file index
+        (insert-file-contents org-prezi-static-template)
+        (goto-char (point-min))
+        (when (re-search-forward "<title>[^<]*</title>" nil t)
+          (replace-match (concat "<title>" (org-html-encode-plain-text (plist-get state :title))
+                                 "</title>")
+                         t t))
+        (goto-char (point-min))
+        (unless (search-forward "<head>" nil t) (error "Neplatná šablóna"))
+        (insert "\n<script>window.PREZI_STATE=" json ";</script>"))
+      (message "org-prezi: exportované do %s (%d súborov v media/)"
+               index (hash-table-count table))
+      index)))
 
 (provide 'org-prezi)
 ;;; org-prezi.el ends here

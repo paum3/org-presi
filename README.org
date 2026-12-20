@@ -4,11 +4,14 @@ Zoomovateľné prezentácie v štýle Prezi z Org súboru. Každý heading je
 uzol na nekonečnom plátne v prehliadači. Emacs je jediný zdroj pravdy:
 zmeny z prehliadača sa zapisujú do bufferu (ukladáš sám, funguje undo).
 
+Úplný prehľad všetkých možností (témy, pozadie, nadpis, vlastnosti,
+tagy, ovládanie, vlastné štýly): [[file:MANUAL.org]].
+
 * Inštalácia
 Nepotrebuje žiadne ďalšie balíky. Webová časť je už zostavená v =web/dist=.
 
 #+begin_src emacs-lisp
-(add-to-list 'load-path "~/cesta/org-prezi/elisp")
+(add-to-list 'load-path "~/Library/org/el/org-prezi/elisp")
 (require 'org-prezi)
 ;; voliteľne: (setq org-prezi-port 8090)
 #+end_src
@@ -125,11 +128,16 @@ s textom, ktorý sa upravuje priamo. Nič sa tak nestratí.
 
 Klik na uzol presunie kurzor v Emacse; pohyb kurzora v Emacse presunie kameru.
 
+* Statický export
+=M-x org-prezi-export= vytvorí priečinok s =index.html= (celá
+prezentácia v jednom súbore, otvára sa dvojklikom bez Emacsu) a
+=media/= (obrázky, videá, PDF). Podrobnosti v [[file:MANUAL.org]].
+
 * Vývoj webovej časti
 #+begin_src sh
 cd web && npm install
 npm run dev     # hot reload, API sa preposiela do Emacsu na :8090
-npm run build   # zostaví web/dist, ktorý servíruje Emacs
+npm run build   # zostaví web/dist (servíruje Emacs) a web/dist-static (šablóna exportu)
 npm test        # testy prevodu org <-> editor
 #+end_src
 
@@ -147,5 +155,4 @@ npm test        # testy prevodu org <-> editor
 
 * Ďalšie etapy
 - zmena poradia súrodencov (poradie prezentácie) z prehliadača
-- statický export do jedného HTML
 - okno rečníka

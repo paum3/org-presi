@@ -1,5 +1,12 @@
 export interface Media {
-  kind: 'image' | 'video' | 'youtube' | 'vimeo';
+  kind: 'image' | 'video' | 'youtube' | 'vimeo' | 'pdf' | 'web';
+  /** For web: URL of the page screenshot once it exists. */
+  thumb?: string | null;
+  /** For pdf in the static export: script with the PDF bytes. */
+  data?: string | null;
+  /** For web: screenshot state. */
+  status?: 'ready' | 'loading' | 'failed';
+  /** For pdf: file URL, optionally with #page=N (start page). */
   src: string;
 }
 
@@ -34,6 +41,10 @@ export interface State {
   version: number;
   file: string;
   title: string;
+  /** The #+TITLE keyword, or null when the file has none. */
+  docTitle?: string | null;
+  /** Presentation-wide PZ_* settings (#+PROPERTY: PZ_BG #123456). */
+  settings?: Record<string, string>;
   /** client id -> last operation sequence number Emacs has applied */
   acks: Record<string, number>;
   nodes: PNode[];

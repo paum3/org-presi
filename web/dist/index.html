@@ -4,12 +4,13 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>org-prezi</title>
-  <script type="module" crossorigin src="/assets/index-DEzPznJw.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-QjvHENEn.css">
+  <script type="module" crossorigin src="/assets/index-D-fizrlH.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-CqD0ZsOI.css">
 </head>
 <body class="mode-edit">
   <div id="viewport">
     <div id="world">
+      <div id="pz-title" hidden></div>
       <svg id="edges" aria-hidden="true">
         <defs>
           <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5" markerHeight="5"
@@ -22,6 +23,9 @@
       </svg>
     </div>
     <div id="link-handle" hidden title="Ťahaním na iný uzol vytvoríte odkaz">+</div>
+    <div class="rz-handle" data-rz="e" hidden title="Šírka (PZ_W)"></div>
+    <div class="rz-handle" data-rz="s" hidden title="Výška (PZ_H)"></div>
+    <div class="rz-handle" data-rz="se" hidden title="Šírka a výška"></div>
   </div>
 
   <nav id="toolbar">
@@ -75,6 +79,11 @@
   </form>
 
   <div id="edgemenu" hidden></div>
+
+  <div id="pdf-overlay" hidden>
+    <iframe title="PDF"></iframe>
+    <button class="close" title="Zavrieť (Esc)">✕</button>
+  </div>
 
   <aside id="notes" hidden></aside>
   <div id="status"></div>

@@ -1,5 +1,6 @@
 :root {
-  --bg: #f3f1ec;
+  /* --bg: #f3f1ec; */
+  --bg: #cacaca;
   --dot: #d9d4c9;
   --card: #ffffff;
   --ink: #23262d;
@@ -8,6 +9,21 @@
   --cable: #9aa1ad;
   --frame: #c9a227;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* node look – overridden by the themes at the end of this file */
+  --title-font: var(--font);
+  --radius: 14px;
+  --border: none;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.08);
+  --code-bg: #f1efe9;
+  --pre-bg: #f6f4ef;
+  --rule: #e2ddd2;
+  --frame-bg: rgb(255 255 255 / 0.35);
+  --frame-border: 4px dashed var(--frame);
+  --highlight: #fff6cc;
+  /* default background grid (PZ_GRID / PZ_DOT / PZ_DOT_SHAPE override it) */
+  --grid: 22;
+  --dot-size: 2;
+  --dot-shape: circle;
 }
 
 * { box-sizing: border-box; }
@@ -18,7 +34,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
   inset: 0;
   overflow: hidden;
   background-color: var(--bg);
-  background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+  /* default grid; replaced from PZ_GRID / PZ_DOT / PZ_FG by applySettings() */
+  background-image: radial-gradient(var(--dot) 10px, transparent 1px);
   background-size: 22px 22px;
   cursor: grab;
   touch-action: none;
@@ -32,6 +49,21 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
   left: 0;
   top: 0;
   transform-origin: 0 0;
+}
+
+/* Big presentation title on the canvas (#+TITLE, PZ_TITLE_* settings). */
+#pz-title {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  font-size: 160px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  color: var(--ink);
+  pointer-events: none;
 }
 
 #edges {
@@ -57,8 +89,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
   top: 0;
   transform-origin: 0 0;
   background: var(--card);
-  border-radius: 14px;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.08);
+  color: var(--ink);
+  border: var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
   padding: 18px 22px 20px;
   line-height: 1.45;
   font-size: 17px;
@@ -69,6 +103,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
 .mode-present .node.current { box-shadow: 0 0 0 3px rgb(47 111 222 / 0.25), 0 12px 32px rgb(0 0 0 / 0.12); }
 
 .node .title {
+  font-family: var(--title-font);
   font-weight: 700;
   font-size: 1.35em;
   line-height: 1.2;
@@ -78,18 +113,18 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
 .node .body > :last-child { margin-bottom: 0; }
 .node .body p { margin: 0.5em 0; }
 .node .body ul, .node .body ol { padding-left: 1.3em; margin: 0.5em 0; }
-.node .body code { background: #f1efe9; padding: 0.05em 0.3em; border-radius: 4px; font-size: 0.9em; }
-.node .body pre { background: #f6f4ef; padding: 0.7em; border-radius: 8px; overflow: auto; font-size: 0.85em; }
+.node .body code { background: var(--code-bg); padding: 0.05em 0.3em; border-radius: 4px; font-size: 0.9em; }
+.node .body pre { background: var(--pre-bg); padding: 0.7em; border-radius: 8px; overflow: auto; font-size: 0.85em; }
 .node .body table { border-collapse: collapse; }
-.node .body td, .node .body th { border: 1px solid #ddd; padding: 0.2em 0.5em; }
+.node .body td, .node .body th { border: 1px solid var(--rule); padding: 0.2em 0.5em; }
 .node a { color: var(--accent); }
-.node img, .node video { display: block; max-width: 100%; height: auto; border-radius: 8px; }
+.node img, .node video { display: block; max-width: 100%; height: auto; border-radius: min(8px, var(--radius)); }
 .pz-error { color: #b3261e; white-space: pre-wrap; }
 
 /* media nodes */
-.node.type-image, .node.type-video, .node.type-youtube, .node.type-vimeo { padding: 12px; }
+.node.type-image, .node.type-video, .node.type-youtube, .node.type-vimeo, .node.type-pdf, .node.type-web { padding: 12px; }
 .node.type-image .title, .node.type-video .title,
-.node.type-youtube .title, .node.type-vimeo .title { font-size: 1em; color: var(--muted); padding: 0 4px; }
+.node.type-youtube .title, .node.type-vimeo .title, .node.type-pdf .title, .node.type-web .title { font-size: 1em; color: var(--muted); padding: 0 4px; }
 
 .embed {
   position: relative;
@@ -115,17 +150,110 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
 }
 .embed .play:hover { background: #e62117; }
 
+/* web page screenshots: always 16:10, cropped from the top */
+.webshot {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: min(8px, var(--radius));
+  background: var(--pre-bg);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08);
+}
+.webshot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 0;
+}
+.mode-present .webshot { cursor: pointer; }
+.webshot.empty { display: flex; align-items: center; justify-content: center; }
+.webshot-msg { color: var(--muted); text-align: center; font-size: 15px; line-height: 1.5; }
+.webshot-open {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: 16px;
+  cursor: pointer;
+  opacity: 0.75;
+}
+.webshot-open:hover { opacity: 1; background: var(--accent); }
+.node.far .webshot-open { display: none; }
+
+/* PDF nodes */
+.pdf canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 120px;
+  background: #fff;
+  border-radius: min(4px, var(--radius));
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08);
+}
+.pdf-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.pdf-bar button {
+  border: 0;
+  border-radius: 6px;
+  min-width: 30px;
+  padding: 4px 8px;
+  background: var(--code-bg);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.pdf-bar button:hover { background: var(--accent); color: #fff; }
+.pdf-page { min-width: 70px; text-align: center; font-variant-numeric: tabular-nums; }
+.node.far .pdf-bar { visibility: hidden; }
+
+#pdf-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #1b1d22;
+}
+#pdf-overlay[hidden] { display: none; }
+#pdf-overlay iframe { width: 100%; height: 100%; border: 0; display: block; }
+#pdf-overlay .close {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  font-size: 18px;
+  cursor: pointer;
+}
+#pdf-overlay .close:hover { background: #b3261e; }
+
 /* frames */
 .node.type-frame {
-  background: rgb(255 255 255 / 0.35);
-  border: 4px dashed var(--frame);
+  background: var(--frame-bg);
+  border: var(--frame-border);
   box-shadow: none;
-  border-radius: 28px;
+  border-radius: calc(var(--radius) * 2);
 }
 .node.type-frame .title { color: var(--frame); font-size: 2.2em; }
 
 /* tag styles – any tag becomes a .tag-NAME class you can style */
-.node.tag-highlight { background: #fff6cc; }
+.node.tag-highlight { background: var(--highlight); }
 .node.tag-dark { background: #23262d; color: #f3f1ec; }
 .node.tag-circle { border-radius: 50%; aspect-ratio: 1; display: flex; flex-direction: column; justify-content: center; text-align: center; padding: 15%; }
 .mode-edit .node.tag-hidden { opacity: 0.45; }
@@ -144,8 +272,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
   font-size: 3.2em;
   padding: 0.3em;
 }
-.node.far.type-image .body, .node.far.type-youtube .body, .node.far.type-vimeo .body, .node.far.type-video .body { visibility: visible; }
-.node.far.type-image .title, .node.far.type-youtube .title, .node.far.type-vimeo .title, .node.far.type-video .title { display: none; }
+.node.far.type-image .body, .node.far.type-youtube .body, .node.far.type-vimeo .body, .node.far.type-video .body, .node.far.type-pdf .body, .node.far.type-web .body { visibility: visible; }
+.node.far.type-image .title, .node.far.type-youtube .title, .node.far.type-vimeo .title, .node.far.type-video .title, .node.far.type-pdf .title, .node.far.type-web .title { display: none; }
 .node.far.type-frame .title { position: static; display: block; font-size: 4em; }
 .node.far.type-frame .body { visibility: hidden; }
 .node.tiny { visibility: hidden; }
@@ -224,20 +352,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
 .node.editing .ProseMirror { outline: none; min-height: 1.5em; cursor: text; }
 .node.editing .ProseMirror > :first-child { margin-top: 0; }
 .ProseMirror p { margin: 0.5em 0; }
-.ProseMirror blockquote, .node .body blockquote { border-left: 4px solid #e2ddd2; margin: 0.6em 0; padding: 0.1em 0 0.1em 0.9em; color: #4b4f58; }
-.ProseMirror hr { border: 0; border-top: 2px solid #e2ddd2; margin: 1em 0; }
+.ProseMirror blockquote, .node .body blockquote { border-left: 4px solid var(--rule); margin: 0.6em 0; padding: 0.1em 0 0.1em 0.9em; color: var(--muted); }
+.ProseMirror hr { border: 0; border-top: 2px solid var(--rule); margin: 1em 0; }
 .ProseMirror hr.ProseMirror-selectednode { border-color: var(--accent); }
 .ProseMirror ul[data-type="taskList"] { list-style: none; padding-left: 0.2em; }
 .ProseMirror ul[data-type="taskList"] li { display: flex; gap: 0.5em; align-items: baseline; }
 .ProseMirror ul[data-type="taskList"] li > label { flex: none; user-select: none; }
 .ProseMirror ul[data-type="taskList"] li > div { flex: 1; }
-.ProseMirror code { background: #f1efe9; padding: 0.05em 0.3em; border-radius: 4px; font-size: 0.9em; }
+.ProseMirror code { background: var(--code-bg); padding: 0.05em 0.3em; border-radius: 4px; font-size: 0.9em; }
 
 .pz-math { cursor: pointer; border-radius: 4px; padding: 0 2px; }
 .pz-math:hover, .pz-math.ProseMirror-selectednode { background: #e7effc; }
 .pz-math.display { display: block; text-align: center; margin: 0.4em 0; }
 
-.pz-raw { margin: 0.6em 0; border-radius: 8px; background: #f6f4ef; border: 1px solid #e6e1d6; position: relative; }
+.pz-raw { margin: 0.6em 0; border-radius: 8px; background: var(--pre-bg); border: 1px solid var(--rule); position: relative; }
 .pz-raw::before { content: "org"; position: absolute; right: 8px; top: 4px; font-size: 10px; color: var(--muted); letter-spacing: 0.08em; }
 .pz-raw.ProseMirror-selectednode { border-color: var(--accent); }
 .pz-raw textarea {
@@ -336,6 +464,24 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
 }
 #link-handle[hidden] { display: none; }
+
+/* resize handles of the selected node (screen space, see placeResizeHandles) */
+.rz-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: #fff;
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}
+.rz-handle[hidden] { display: none; }
+.rz-handle[data-rz="e"] { cursor: ew-resize; }
+.rz-handle[data-rz="s"] { cursor: ns-resize; }
+.rz-handle[data-rz="se"] { cursor: nwse-resize; }
 .node.drop-target { outline: 4px dashed #2e9e5b; outline-offset: 6px; }
 
 #edgemenu {
@@ -360,3 +506,81 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
 #edgemenu button:hover { background: #f0ede6; }
 #edgemenu button.on { background: #e7effc; color: var(--accent); }
 #edgemenu button.danger { color: #b3261e; }
+
+/* ================================================================ themes
+   Choose one in the Org file with  #+PROPERTY: PZ_THEME <name>.
+   PZ_RADIUS, PZ_BG, PZ_FG, PZ_GRID … still override what a theme sets.  */
+
+/* paper – the default above */
+
+/* minimal: white, square cards with a thin line, no shadows */
+:root[data-theme="minimal"] {
+  --bg: #ffffff; --dot: #e4e4e4; --card: #ffffff; --ink: #111111; --muted: #6b6b6b;
+  --accent: #111111; --cable: #b5b5b5; --frame: #111111;
+  --font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --radius: 0px; --border: 1px solid #111111; --shadow: none;
+  --code-bg: #f2f2f2; --pre-bg: #f6f6f6; --rule: #dddddd;
+  --frame-bg: transparent; --frame-border: 2px solid #111111; --highlight: #fff3a8;
+  --grid: 24; --dot-size: 1.5; --dot-shape: square;
+}
+
+/* dark: dark canvas and cards, soft rounded corners */
+:root[data-theme="dark"] {
+  --bg: #15171c; --dot: #2a2e37; --card: #23262d; --ink: #e8e6e1; --muted: #9aa0ab;
+  --accent: #6ea8ff; --cable: #4f5662; --frame: #e0a400;
+  --radius: 10px; --border: 1px solid #343842;
+  --shadow: 0 8px 28px rgb(0 0 0 / 0.45);
+  --code-bg: #2f333c; --pre-bg: #1b1d22; --rule: #3a3e47;
+  --frame-bg: rgb(255 255 255 / 0.03); --highlight: #4a4120;
+}
+
+/* blueprint: technical drawing – blue paper, white outlines, monospace */
+:root[data-theme="blueprint"] {
+  --bg: #1d4e89; --dot: #3f6fa8; --card: rgb(255 255 255 / 0.04); --ink: #f2f6ff; --muted: #b8cbe6;
+  --accent: #ffffff; --cable: #9dbbe3; --frame: #ffffff;
+  --font: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius: 0px; --border: 2px solid #f2f6ff; --shadow: none;
+  --code-bg: rgb(255 255 255 / 0.12); --pre-bg: rgb(0 0 0 / 0.15); --rule: #7ea2d4;
+  --frame-bg: transparent; --frame-border: 2px dashed #ffffff; --highlight: rgb(255 255 255 / 0.18);
+  --grid: 32; --dot-size: 3; --dot-shape: square;
+}
+
+/* brutal: neo-brutalism – black outlines and hard offset shadows */
+:root[data-theme="brutal"] {
+  --bg: #fdf0d5; --dot: #e7d3a8; --card: #ffffff; --ink: #000000; --muted: #444444;
+  --accent: #ff4f2b; --cable: #000000; --frame: #000000;
+  --title-font: "Arial Black", "Helvetica Neue", Arial, sans-serif;
+  --radius: 0px; --border: 3px solid #000000; --shadow: 7px 7px 0 #000000;
+  --code-bg: #ffe9a8; --pre-bg: #fff6d8; --rule: #000000;
+  --frame-bg: transparent; --frame-border: 4px solid #000000; --highlight: #b8f2a0;
+  --grid: 28; --dot-size: 3;
+}
+
+/* glass: deep violet canvas with frosted translucent cards */
+:root[data-theme="glass"] {
+  --bg: #241a3d; --dot: #3b2d61; --card: rgb(255 255 255 / 0.1); --ink: #f4f0ff; --muted: #c5bbe0;
+  --accent: #b18cff; --cable: #7d6aa8; --frame: #b18cff;
+  --radius: 22px; --border: 1px solid rgb(255 255 255 / 0.22);
+  --shadow: 0 10px 40px rgb(0 0 0 / 0.35);
+  --code-bg: rgb(255 255 255 / 0.12); --pre-bg: rgb(0 0 0 / 0.2); --rule: rgb(255 255 255 / 0.2);
+  --frame-bg: rgb(255 255 255 / 0.03); --highlight: rgb(255 214 102 / 0.25);
+}
+:root[data-theme="glass"] .node:not(.type-frame) { backdrop-filter: blur(10px); }
+
+/* chalk: blackboard green, hand-drawn feel */
+:root[data-theme="chalk"] {
+  --bg: #23332a; --dot: #34483b; --card: rgb(255 255 255 / 0.05); --ink: #f1f1e8; --muted: #b9c2b4;
+  --accent: #ffd966; --cable: #c9d1c3; --frame: #ffd966;
+  --font: "Comic Neue", "Segoe Print", "Bradley Hand", cursive;
+  --radius: 4px; --border: 2px dashed rgb(241 241 232 / 0.7); --shadow: none;
+  --code-bg: rgb(255 255 255 / 0.1); --pre-bg: rgb(0 0 0 / 0.2); --rule: rgb(255 255 255 / 0.3);
+  --frame-bg: transparent; --frame-border: 3px dashed #ffd966; --highlight: rgb(255 217 102 / 0.2);
+  --dot-size: 1.5;
+}
+
+/* dark themes: keep the dark-tag readable and the edit toolbar light */
+:root[data-theme="dark"] .node.tag-dark,
+:root[data-theme="glass"] .node.tag-dark { background: #0d0e11; }
+
+/* static export (M-x org-prezi-export): presentation only */
+.static [data-action="mode"], .static [data-action="follow"], .static .edit-only { display: none; }
