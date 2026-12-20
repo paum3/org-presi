@@ -64,7 +64,7 @@ Video z YouTube a Vimea sa prehrá až po kliknutí.
 :END:
 [[https://www.youtube.com/watch?v=aqz-KE-bpKQ]]
 
-** Matematika a fyzika
+** Matematika
 :PROPERTIES:
 :ID:       demo-latex
 :PZ_X:     700
@@ -72,18 +72,11 @@ Video z YouTube a Vimea sa prehrá až po kliknutí.
 :PZ_SCALE: 0.8
 :PZ_EDGE_STYLE: dashed
 :END:
-Zmena z Emacsu.
-
 Inline vzorec \(e^{i\pi} + 1 = 0\) a blokový:
 
 \[ \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2} \]
 
 Späť na [[id:demo-uvod][úvod]].
-
-Nový odstavec s *tučným* textom.
-
-- [ ] úloha jeden
-- [ ] úloha dva
 
 ** Kód a tabuľka
 :PROPERTIES:
@@ -96,7 +89,7 @@ Nový odstavec s *tučným* textom.
 Bloky, ktoré editor nepozná ako WYSIWYG, sa upravujú ako org text:
 
 #+begin_src emacs-lisp
-(message "Ahoj z org-prezi a ahoj svet")
+(message "Ahoj z org-prezi")
 #+end_src
 
 | Jazyk | Rok  |
@@ -104,6 +97,14 @@ Bloky, ktoré editor nepozná ako WYSIWYG, sa upravujú ako org text:
 | Lisp  | 1958 |
 | Org   | 2003 |
 
+** Moja téma
+:PROPERTIES:
+:ID:       5004af6d-abbd-44d1-b5b1-5e0f0be94b59
+:PZ_X:     3432
+:PZ_Y:     650
+:PZ_SCALE: 0.8
+:END:
+Text novej témy s /dôrazom/
 * Rámec s detailmi :frame:
 :PROPERTIES:
 :ID:       demo-ramec
@@ -140,9 +141,22 @@ Tento odkaz na [[id:demo-uvod][úvod]] nemá šípku (=PZ_NOEDGE=).
 :END:
 Uzol bez =ID= – dostane ho, až keď ho prvýkrát presuniete.
 
+** V rámci
+:PROPERTIES:
+:ID:       b2cdabf0-c5b0-4ba7-bbc8-d63d7da8ed2d
+:PZ_X:     0
+:PZ_Y:     270
+:END:
 * Skrytý uzol :hidden:
 :PROPERTIES:
 :PZ_X:     -1500
 :PZ_Y:     0
 :END:
 V prezentácii sa preskočí, v režime úprav je viditeľný.
+* Záver
+:PROPERTIES:
+:ID:       eb932c96-b6e9-42b6-bf4e-363961c60368
+:PZ_X:     -1137.71
+:PZ_Y:     1902.69
+:PZ_SCALE: 4.2
+:END:

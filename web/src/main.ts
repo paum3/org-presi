@@ -50,6 +50,8 @@ interface Editing {
   saving: boolean;
 }
 let editing: Editing | null = null;
+/** Nodes created here and not yet confirmed by Emacs: id -> op seq. */
+const pendingCreates = new Map<string, number>();
 
 const cam = new Camera(viewport, world, () => updateLOD());
 
@@ -391,7 +393,16 @@ function setStatus(text: string, error = false) {
   statusEl.classList.toggle('error', error);
 }
 
-async function sendOp(op: Record<string, unknown>) {
+// Operations are sent one after another so Emacs applies them in order
+// (e.g. a node is created before its text is written).
+let opQueue: Promise<unknown> = Promise.resolve();
+function sendOp(op: Record<string, unknown>): Promise<boolean> {
+  const run = opQueue.then(() => postOp(op));
+  opQueue = run;
+  return run;
+}
+
+async function postOp(op: Record<string, unknown>) {
   try {
     const res = await fetch('/api/op', {
       method: 'POST',
@@ -429,8 +440,11 @@ function applyState(s: State) {
   const ack = s.acks?.[clientId] ?? 0;
   for (const [id, o] of overrides) if (o.seq <= ack) overrides.delete(id);
 
+  for (const [id, seqNo] of pendingCreates) if (seqNo <= ack) pendingCreates.delete(id);
+  const pending = [...pendingCreates.keys()].map((id) => nodes.get(id)).filter(Boolean) as PNode[];
   nodes.clear();
   for (const n of s.nodes) nodes.set(n.id, n);
+  for (const n of pending) if (!nodes.has(n.id)) nodes.set(n.id, n);
   if (editing && !nodes.has(editing.id)) {
     setStatus('Upravovaný uzol bol v Emacse odstránený', true);
     finishEdit();
@@ -488,6 +502,7 @@ interface Drag {
   moved: boolean;
   nodeId: string | null;
   start: Xf | null; // world transform of the dragged node at start
+  onTitle: boolean;
 }
 let drag: Drag | null = null;
 let lastClick: { id: string; t: number } | null = null;
@@ -509,6 +524,7 @@ viewport.addEventListener('pointerdown', (e) => {
     moved: false,
     nodeId: nodeEl?.dataset.id ?? null,
     start: nodeId ? { ...worldXf.get(nodeId)! } : null,
+    onTitle: !!target.closest('.title'),
   };
   viewport.setPointerCapture(e.pointerId);
 });
@@ -544,17 +560,26 @@ viewport.addEventListener('pointerup', (e) => {
     return;
   }
   // A click.
+  const now = performance.now();
   if (!d.nodeId) {
+    if (mode === 'edit' && lastClick?.id === '' && now - lastClick.t < 350) {
+      lastClick = null;
+      createAt(cam.screenToWorld(e.clientX, e.clientY), null);
+      return;
+    }
+    lastClick = { id: '', t: now };
     selected = null;
     updateChrome();
     return;
   }
-  const now = performance.now();
   if (lastClick && lastClick.id === d.nodeId && now - lastClick.t < 350) {
     lastClick = null;
     const xf = worldXf.get(d.nodeId)!;
     const onScreen = (sizes.get(d.nodeId)?.w ?? 360) * xf.s * cam.k;
-    if (mode === 'edit' && onScreen > cam.W * 0.4) startEdit(d.nodeId);
+    const n = nodes.get(d.nodeId)!;
+    if (mode === 'edit' && n.type === 'frame' && onScreen > cam.W * 0.4 && !d.onTitle) {
+      createAt(cam.screenToWorld(e.clientX, e.clientY), d.nodeId);
+    } else if (mode === 'edit' && onScreen > cam.W * 0.4) startEdit(d.nodeId);
     else focusNode(d.nodeId);
     return;
   }
@@ -652,6 +677,15 @@ function action(name: string) {
       if (selected) startEdit(selected);
       else setStatus('Najprv vyberte uzol', true);
       break;
+    case 'child':
+      createChild();
+      break;
+    case 'sibling':
+      createSibling();
+      break;
+    case 'delete':
+      deleteSelected();
+      break;
     case 'next':
       goStep(step + 1);
       break;
@@ -700,12 +734,27 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !linkPop.hidden) {
       closeLinkPop();
     } else if (e.key === 'Enter' && e.target === editing.titleEl) {
+      // Move to the body synchronously so fast typing lands there.
       e.preventDefault();
-      editing.ed.editor.commands.focus('start');
+      const ed = editing.ed.editor;
+      ed.view.focus();
+      ed.commands.setTextSelection(1);
     }
     return;
   }
   if ((e.target as Element).closest('input, textarea, [contenteditable]')) return;
+  if (mode === 'edit' && e.key === 'Tab' && !e.shiftKey) {
+    e.preventDefault();
+    return action('child');
+  }
+  if (mode === 'edit' && e.key === 'Enter' && e.shiftKey) {
+    e.preventDefault();
+    return action('sibling');
+  }
+  if (mode === 'edit' && (e.key === 'Delete' || e.key === 'Backspace') && selected) {
+    e.preventDefault();
+    return action('delete');
+  }
   if (mode === 'present' && (e.key === 'Enter' || e.key === 'e')) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const a = keys[e.key];
@@ -715,12 +764,159 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+// ---------------------------------------------------------------- creating & deleting nodes
+
+const NEW_TITLE = 'Nový uzol';
+const round = (v: number) => Math.round(v * 100) / 100;
+/** Scale that makes a new node look normal-sized at the current zoom. */
+function niceScale(worldScale: number) {
+  const s = 1 / (cam.k * worldScale);
+  if (s > 0.8 && s < 1.25) return undefined;
+  return Number(s.toPrecision(2));
+}
+
+/**
+ * Move a planned position (local to `parent`) step by step until the new
+ * node's box does not overlap other nodes (ancestors such as frames excepted).
+ */
+function freeSpot(parent: string | null, x: number, y: number, s: number, dir: 'x' | 'y') {
+  const pXf = (parent && worldXf.get(parent)) || { x: 0, y: 0, s: 1, r: 0 };
+  const ancestors = new Set<string>();
+  for (let a = parent; a; a = nodes.get(a)?.parent ?? null) ancestors.add(a);
+  const hw = 180 * s * pXf.s + 30 * pXf.s;
+  const hh = 90 * s * pXf.s + 30 * pXf.s;
+  const step = dir === 'x' ? 420 * s : 260 * s;
+  for (let i = 0; i < 40; i++) {
+    const c = compose(pXf, { x, y, s: 1, r: 0 });
+    const hit = [...worldXf.keys()].some((id) => {
+      if (ancestors.has(id)) return false;
+      const o = worldXf.get(id)!;
+      const h = halfSize(id);
+      return Math.abs(o.x - c.x) < h.w + hw && Math.abs(o.y - c.y) < h.h + hh;
+    });
+    if (!hit) break;
+    if (dir === 'x') x += step;
+    else y += step;
+  }
+  return { x, y };
+}
+
+async function createNode(spec: { parent: string | null; after?: string; x: number; y: number; scale?: number }) {
+  if (mode !== 'edit') return;
+  if (editing) {
+    await saveEdit();
+    if (editing) return;
+  }
+  const id = crypto.randomUUID();
+  const parent = spec.parent ? nodes.get(spec.parent) : undefined;
+  const after = spec.after ? nodes.get(spec.after) : undefined;
+  const n: PNode = {
+    id,
+    parent: spec.parent,
+    level: parent ? parent.level + 1 : 1,
+    order: (after ?? parent)?.order ?? nodes.size + 1,
+    title: NEW_TITLE,
+    tags: [],
+    x: round(spec.x),
+    y: round(spec.y),
+    scale: spec.scale ?? null,
+    rot: null,
+    w: null,
+    h: null,
+    type: 'text',
+    media: null,
+    html: '',
+    body: '',
+    notes: '',
+    links: [],
+    noedge: [],
+    edgeStyle: null,
+    line: 0,
+  };
+  const mine = ++seq;
+  pendingCreates.set(id, mine);
+  nodes.set(id, n);
+  renderNode(n);
+  layout();
+  selected = id;
+  startEdit(id, true);
+  const ok = await sendOp({
+    op: 'create', id, seq: mine, title: NEW_TITLE,
+    parent: spec.after ? undefined : spec.parent ?? undefined,
+    after: spec.after, x: n.x, y: n.y, scale: spec.scale,
+  });
+  if (!ok) {
+    pendingCreates.delete(id);
+    if ((editing as Editing | null)?.id === id) finishEdit();
+    nodes.delete(id);
+    const el = els.get(id);
+    if (el) {
+      resizeObserver.unobserve(el);
+      el.remove();
+      els.delete(id);
+    }
+    layout();
+  }
+}
+
+/** New child of the selected node, next to its existing children. */
+function createChild() {
+  const p = selected ? nodes.get(selected) : undefined;
+  if (!p) return setStatus('Najprv vyberte uzol', true);
+  const kids = [...nodes.values()].filter((n) => n.parent === p.id).map(localXf);
+  if (kids.length) {
+    const last = kids.reduce((a, b) => (b.x > a.x ? b : a));
+    const pos = freeSpot(p.id, last.x + 440 * last.s, last.y, last.s, 'x');
+    createNode({ parent: p.id, ...pos, scale: last.s !== 1 ? last.s : undefined });
+  } else {
+    const h = sizes.get(p.id)?.h ?? 200;
+    createNode({ parent: p.id, ...freeSpot(p.id, 0, h / 2 + 260, 1, 'x') });
+  }
+}
+
+/** New sibling right of the selected node. */
+function createSibling() {
+  const sib = selected ? nodes.get(selected) : undefined;
+  if (!sib) return setStatus('Najprv vyberte uzol', true);
+  const l = localXf(sib);
+  const w = sizes.get(sib.id)?.w ?? 360;
+  const pos = freeSpot(sib.parent, l.x + (w + 80) * l.s, l.y, l.s, 'x');
+  createNode({ parent: sib.parent, after: sib.id, ...pos, scale: l.s !== 1 ? l.s : undefined });
+}
+
+/** New node at a world point: top-level, or inside a frame. */
+function createAt(p: { x: number; y: number }, frameId: string | null) {
+  if (frameId) {
+    const f = worldXf.get(frameId)!;
+    const local = toLocal(f, p.x, p.y);
+    createNode({ parent: frameId, x: local.x, y: local.y, scale: niceScale(f.s) });
+  } else {
+    createNode({ parent: null, x: p.x, y: p.y, scale: niceScale(1) });
+  }
+}
+
+async function deleteSelected() {
+  const n = selected ? nodes.get(selected) : undefined;
+  if (!n || mode !== 'edit' || editing) return;
+  const count = (id: string): number =>
+    [...nodes.values()].filter((m) => m.parent === id).reduce((a, m) => a + 1 + count(m.id), 0);
+  const sub = count(n.id);
+  const msg = sub
+    ? `Zmazať „${n.title}“ aj s ${sub} podnadpismi? (V Emacse sa dá vrátiť cez undo.)`
+    : `Zmazať „${n.title}“? (V Emacse sa dá vrátiť cez undo.)`;
+  if (!confirm(msg)) return;
+  if (await sendOp({ op: 'delete', id: n.id, base: n.title, seq: ++seq })) {
+    selected = n.parent;
+    setStatus(`Zmazané: ${n.title}`);
+  }
+}
+
 // ---------------------------------------------------------------- WYSIWYG editing
 
 const formatBar = $('#format');
 const linkPop = $<HTMLFormElement>('#linkpop');
 
-function startEdit(id: string) {
+function startEdit(id: string, selectTitle = false) {
   if (mode !== 'edit') return;
   if (editing) {
     if (editing.id === id) return;
@@ -744,7 +940,14 @@ function startEdit(id: string) {
   updateFormatBar();
   updateChrome();
   focusNode(id);
-  requestAnimationFrame(() => ed.editor.commands.focus('end'));
+  requestAnimationFrame(() => {
+    if (!selectTitle) return ed.editor.commands.focus('end');
+    titleEl.focus();
+    const range = document.createRange();
+    range.selectNodeContents(titleEl);
+    getSelection()?.removeAllRanges();
+    getSelection()?.addRange(range);
+  });
 }
 
 function finishEdit() {

@@ -46,6 +46,20 @@ až pri prvej úprave z prehliadača.
 - Odkazy =[[id:...]]= sa vykreslia ako šípky a po kliknutí na ne kamera
   preletí k cieľu.
 
+* Vytváranie a mazanie uzlov
+V režime úprav:
+- =Tab=: nový podnadpis vybraného uzla (vedľa jeho posledného dieťaťa)
+- =Shift+Enter=: nový súrodenec hneď za vybraným uzlom
+- dvojklik na prázdne plátno: nový heading 1. úrovne na tom mieste
+- dvojklik dovnútra priblíženého rámca (mimo nadpisu): nový podnadpis rámca na tom mieste
+- =Delete= / =Backspace=: zmazať vybraný uzol aj s podstromom (po potvrdení)
+- tlačidlá /+ Podnadpis/, /+ Súrodenec/, /Zmazať/ v lište
+
+Nový uzol hneď dostane =ID= a polohu v =PROPERTIES=, otvorí sa v editore
+s označeným nadpisom (=Enter= presunie kurzor do textu). Umiestni sa tak,
+aby neprekrýval iné uzly, a pri oddialenom pohľade dostane =PZ_SCALE=,
+aby bol primerane veľký. Mazanie sa dá vrátiť v Emacse cez =undo=.
+
 * Úprava textu (WYSIWYG)
 Vyber uzol a stlač =Enter= (alebo tlačidlo /Upraviť/, prípadne dvojklik na
 už priblížený uzol). Nadpis aj telo sa upravujú priamo na plátne.
@@ -77,6 +91,9 @@ s textom, ktorý sa upravuje priamo. Nič sa tak nestratí.
 | veľkosť / rotácia        | Shift+koliesko / Alt+koliesko     |
 | priblížiť uzol           | dvojklik                          |
 | upraviť text             | Enter, E, dvojklik na priblížený  |
+| nový podnadpis/súrodenec | Tab / Shift+Enter                 |
+| nový uzol na mieste      | dvojklik na plátno / do rámca     |
+| zmazať uzol              | Delete                            |
 | režim úpravy/prezentácia | P                                 |
 | ďalší / predchádzajúci   | → medzerník / ←                   |
 | prehľad                  | O, Esc, Home                      |
@@ -106,6 +123,6 @@ npm test        # testy prevodu org <-> editor
   SVG vrstva s káblami a šípkami, sémantické približovanie.
 
 * Ďalšie etapy
-- vytváranie a mazanie uzlov, kreslenie odkazov myšou
+- kreslenie odkazov myšou, presun uzla pod iného rodiča (drag & drop)
 - statický export do jedného HTML
 - okno rečníka

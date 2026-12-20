@@ -23,7 +23,12 @@
   <nav id="toolbar">
     <button data-action="mode" title="Prepnúť režim (P)">Úpravy</button>
     <button data-action="overview" title="Prehľad (O)">Prehľad</button>
-    <button data-action="edit" title="Upraviť vybraný uzol (Enter)">Upraviť</button>
+    <span class="edit-only">
+      <button data-action="edit" title="Upraviť vybraný uzol (Enter)">Upraviť</button>
+      <button data-action="child" title="Nový podnadpis (Tab)">+ Podnadpis</button>
+      <button data-action="sibling" title="Nový súrodenec (Shift+Enter)">+ Súrodenec</button>
+      <button data-action="delete" title="Zmazať uzol s podstromom (Delete)">Zmazať</button>
+    </span>
     <button data-action="prev" title="Predchádzajúci (←)">‹</button>
     <span id="step"></span>
     <button data-action="next" title="Ďalší (→, medzerník)">›</button>
@@ -69,7 +74,8 @@
   <div id="status"></div>
   <div id="help">
     Koliesko: zoom · ťahanie: posun / presun uzla · Shift+koliesko na uzle: veľkosť ·
-    Alt+koliesko: rotácia · dvojklik: priblížiť uzol
+    Alt+koliesko: rotácia · dvojklik: priblížiť / upraviť · dvojklik na plátno: nový uzol ·
+    Tab: podnadpis · Shift+Enter: súrodenec · Delete: zmazať
   </div>
 
   <script type="module" src="/src/main.ts"></script>

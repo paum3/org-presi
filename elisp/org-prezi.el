@@ -341,8 +341,46 @@ ID links become in-presentation links; TITLES maps IDs to titles."
             (unless (and (stringp title) (not (string-match-p "\n" title)))
               (error "Neplatný nadpis"))
             (org-edit-headline title))))
+        ("create" (org-with-wide-buffer (org-prezi--create-node id op)))
+        ("delete"
+         (org-with-wide-buffer
+          (unless (org-prezi--goto-id id) (error "Unknown node %s" id))
+          (unless (equal (org-get-heading t t t t) (plist-get op :base))
+            (error "Konflikt: uzol bol medzitým zmenený v Emacse"))
+          (let ((beg (line-beginning-position)))
+            (org-end-of-subtree t t)
+            (delete-region beg (point)))))
         ("goto" (org-prezi--show-heading id))
         (_ (error "Unknown operation %S" kind))))))
+
+(defun org-prezi--create-node (id op)
+  "Insert a new heading with ID described by OP.
+OP may name `:parent' (new last child), `:after' (new next sibling) or
+neither (new top-level heading at the end of the buffer)."
+  (let ((parent (plist-get op :parent))
+        (after (plist-get op :after))
+        (title (string-trim (replace-regexp-in-string "[\n\r]+" " " (or (plist-get op :title) ""))))
+        level)
+    (unless (string-match-p "\\`[A-Za-z0-9_-]\\{6,64\\}\\'" id) (error "Neplatné ID %s" id))
+    (when (org-find-entry-with-id id) (error "ID %s už existuje" id))
+    (when (string-empty-p title) (setq title "Nový uzol"))
+    (cond
+     ((stringp after)
+      (unless (org-prezi--goto-id after) (error "Unknown node %s" after))
+      (setq level (org-current-level))
+      (org-end-of-subtree t t))
+     ((stringp parent)
+      (unless (org-prezi--goto-id parent) (error "Unknown node %s" parent))
+      (setq level (1+ (org-current-level)))
+      (org-end-of-subtree t t))
+     (t (goto-char (point-max)) (setq level 1)))
+    (unless (bolp) (insert "\n"))
+    (insert (make-string level ?*) " " title "\n")
+    (forward-line -1)
+    (org-entry-put nil "ID" id)
+    (pcase-dolist (`(,key . ,prop) '((:x . "PZ_X") (:y . "PZ_Y") (:scale . "PZ_SCALE")))
+      (let ((v (plist-get op key)))
+        (when (numberp v) (org-entry-put nil prop (org-prezi--fmt v)))))))
 
 (defun org-prezi--replace-body (base body)
   "Replace the text of the heading at point with BODY.
