@@ -46,6 +46,29 @@ až pri prvej úprave z prehliadača.
 - Odkazy =[[id:...]]= sa vykreslia ako šípky a po kliknutí na ne kamera
   preletí k cieľu.
 
+* Úprava textu (WYSIWYG)
+Vyber uzol a stlač =Enter= (alebo tlačidlo /Upraviť/, prípadne dvojklik na
+už priblížený uzol). Nadpis aj telo sa upravujú priamo na plátne.
+
+- =Ctrl+Enter= alebo klik mimo uzla: uložiť do bufferu
+- =Esc=: zrušiť
+- lišta: tučné, kurzíva, podčiarknuté, prečiarknuté, =~kód~=, ==verbatim==,
+  odkaz (na uzol cez =id:= s návrhmi alebo URL), zoznamy, checkboxy,
+  citácia, vzorec, org blok, späť/znova
+- skratky editora: =Ctrl+B=, =Ctrl+I=, =Ctrl+U=, =Ctrl+Z=, =Shift+Enter= (zalomenie =\\=)
+
+Čo editor nepozná ako WYSIWYG (=#+begin_src= a iné bloky, tabuľky,
+drawery, =#+KEYWORD=, =: fixed=, komentáre), zobrazí ako sivý „org“ blok
+s textom, ktorý sa upravuje priamo. Nič sa tak nestratí.
+
+*Bezpečnosť zápisu:*
+- Nezmenené bloky sa zapíšu späť presne v pôvodnom znení (zalomenie
+  riadkov, odsadenie, =+= odrážky…). Nanovo sa generujú iba bloky, ktoré
+  si upravil. Upravený odstavec sa zapíše ako jeden riadok.
+- Ak sa medzitým text uzla zmenil v Emacse, zápis sa odmietne (konflikt)
+  a editor ostane otvorený – zruš ho cez =Esc= a uprav znova.
+- Mení sa iba buffer, uloženie je na tebe (a funguje =undo=).
+
 * Ovládanie v prehliadači
 | Akcia                    | Ovládanie                         |
 |--------------------------+-----------------------------------|
@@ -53,6 +76,7 @@ až pri prvej úprave z prehliadača.
 | presun uzla (+ podstrom) | ťahanie uzla (zápis po pustení)   |
 | veľkosť / rotácia        | Shift+koliesko / Alt+koliesko     |
 | priblížiť uzol           | dvojklik                          |
+| upraviť text             | Enter, E, dvojklik na priblížený  |
 | režim úpravy/prezentácia | P                                 |
 | ďalší / predchádzajúci   | → medzerník / ←                   |
 | prehľad                  | O, Esc, Home                      |
@@ -66,6 +90,7 @@ Klik na uzol presunie kurzor v Emacse; pohyb kurzora v Emacse presunie kameru.
 cd web && npm install
 npm run dev     # hot reload, API sa preposiela do Emacsu na :8090
 npm run build   # zostaví web/dist, ktorý servíruje Emacs
+npm test        # testy prevodu org <-> editor
 #+end_src
 
 * Architektúra
@@ -75,11 +100,12 @@ npm run build   # zostaví web/dist, ktorý servíruje Emacs
 - Spätná slučka: každá operácia nesie ID klienta a poradové číslo, Emacs
   posiela späť potvrdenia (=acks=). Prehliadač si lokálnu zmenu drží, kým
   ju Emacs nepotvrdí, takže ho vlastné zmeny „neprepíšu".
+- =web/src/org.ts=: prevod org text <-> dokument editora (TipTap/ProseMirror)
+  so zachovaním pôvodného textu nezmenených blokov; =web/src/editor.ts=: editor.
 - =web/src=: kamera (plynulý van Wijkov prelet), DOM + CSS transformácie,
   SVG vrstva s káblami a šípkami, sémantické približovanie.
 
 * Ďalšie etapy
-- WYSIWYG úprava textu (TipTap/ProseMirror ↔ org)
 - vytváranie a mazanie uzlov, kreslenie odkazov myšou
 - statický export do jedného HTML
 - okno rečníka

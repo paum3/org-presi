@@ -23,6 +23,7 @@
   <nav id="toolbar">
     <button data-action="mode" title="Prepnúť režim (P)">Úpravy</button>
     <button data-action="overview" title="Prehľad (O)">Prehľad</button>
+    <button data-action="edit" title="Upraviť vybraný uzol (Enter)">Upraviť</button>
     <button data-action="prev" title="Predchádzajúci (←)">‹</button>
     <span id="step"></span>
     <button data-action="next" title="Ďalší (→, medzerník)">›</button>
@@ -32,6 +33,37 @@
     <button data-action="follow" class="toggle on" title="Sledovať kurzor v Emacse (F)">Sledovať Emacs</button>
     <button data-action="notes" class="toggle" title="Poznámky rečníka (N)">Poznámky</button>
   </nav>
+
+  <nav id="format" hidden>
+    <button data-cmd="bold" title="Tučné (Ctrl+B)"><b>B</b></button>
+    <button data-cmd="italic" title="Kurzíva (Ctrl+I)"><i>I</i></button>
+    <button data-cmd="underline" title="Podčiarknuté (Ctrl+U)"><u>U</u></button>
+    <button data-cmd="strike" title="Prečiarknuté"><s>S</s></button>
+    <button data-cmd="code" title="~kód~">&lt;/&gt;</button>
+    <button data-cmd="verbatim" title="=verbatim=">=v=</button>
+    <button data-cmd="link" title="Odkaz (uzol alebo URL)">Odkaz</button>
+    <span class="sep"></span>
+    <button data-cmd="bulletList" title="Odrážky">•</button>
+    <button data-cmd="orderedList" title="Číslovaný zoznam">1.</button>
+    <button data-cmd="taskList" title="Checkboxy">☑</button>
+    <button data-cmd="blockquote" title="Citácia">❝</button>
+    <button data-cmd="math" title="Vzorec \( \)">∑</button>
+    <button data-cmd="mathBlock" title="Blokový vzorec \[ \]">∑¶</button>
+    <button data-cmd="raw" title="Org blok (src, tabuľka…)">#+</button>
+    <span class="sep"></span>
+    <button data-cmd="undo" title="Späť (Ctrl+Z)">↶</button>
+    <button data-cmd="redo" title="Znova (Ctrl+Shift+Z)">↷</button>
+    <span class="sep"></span>
+    <button data-cmd="save" class="primary" title="Uložiť do Emacsu (Ctrl+Enter, klik mimo)">Uložiť</button>
+    <button data-cmd="cancel" title="Zrušiť (Esc)">Zrušiť</button>
+  </nav>
+
+  <form id="linkpop" hidden>
+    <input name="href" list="pz-nodes" placeholder="id:… alebo https://…" autocomplete="off" />
+    <datalist id="pz-nodes"></datalist>
+    <button type="submit">OK</button>
+    <button type="button" data-unlink>Odstrániť</button>
+  </form>
 
   <aside id="notes" hidden></aside>
   <div id="status"></div>

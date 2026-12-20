@@ -20,6 +20,8 @@ export interface PNode {
   type: string;
   media: Media | null;
   html: string;
+  /** Exact Org text of the heading body (for the editor). */
+  body: string;
   notes: string;
   links: string[];
   noedge: string[];

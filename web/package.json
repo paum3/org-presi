@@ -6,9 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "esbuild test/org.test.ts --bundle --platform=node --outfile=node_modules/.cache/org.test.cjs --log-level=warning && node node_modules/.cache/org.test.cjs"
   },
   "dependencies": {
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-code": "^3.35.3",
+    "@tiptap/extension-list": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
     "katex": "^0.16.11"
   },
   "devDependencies": {

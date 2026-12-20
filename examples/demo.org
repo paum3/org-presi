@@ -78,10 +78,29 @@ Inline vzorec \(e^{i\pi} + 1 = 0\) a blokový:
 
 Späť na [[id:demo-uvod][úvod]].
 
+** Kód a tabuľka
+:PROPERTIES:
+:ID:       demo-kod
+:PZ_X:     1400
+:PZ_Y:     650
+:PZ_SCALE: 0.8
+:PZ_W:     460
+:END:
+Bloky, ktoré editor nepozná ako WYSIWYG, sa upravujú ako org text:
+
+#+begin_src emacs-lisp
+(message "Ahoj z org-prezi")
+#+end_src
+
+| Jazyk | Rok  |
+|-------+------|
+| Lisp  | 1958 |
+| Org   | 2003 |
+
 * Rámec s detailmi :frame:
 :PROPERTIES:
 :ID:       demo-ramec
-:PZ_X:     1700
+:PZ_X:     2400
 :PZ_Y:     300
 :PZ_W:     1400
 :PZ_H:     900

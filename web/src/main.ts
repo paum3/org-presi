@@ -4,6 +4,7 @@ import renderMathInElement from 'katex/contrib/auto-render';
 import { Camera, View } from './camera';
 import { Xf, clamp, compose, toLocal } from './geometry';
 import type { FocusMsg, PNode, State } from './types';
+import { createOrgEditor, OrgEditor } from './editor';
 
 // ---------------------------------------------------------------- DOM
 
@@ -39,6 +40,16 @@ let auto = new Map<string, { x: number; y: number }>();
 let path: string[] = [];
 let step = -1;
 let selected: string | null = null;
+
+interface Editing {
+  id: string;
+  ed: OrgEditor;
+  baseBody: string;
+  baseTitle: string;
+  titleEl: HTMLElement;
+  saving: boolean;
+}
+let editing: Editing | null = null;
 
 const cam = new Camera(viewport, world, () => updateLOD());
 
@@ -148,6 +159,7 @@ const resizeObserver = new ResizeObserver((entries) => {
 });
 
 function renderNode(n: PNode) {
+  if (editing?.id === n.id) return;
   let el = els.get(n.id);
   if (!el) {
     el = document.createElement('div');
@@ -201,7 +213,9 @@ function updateLOD() {
     const px = (sizes.get(id)?.w ?? 360) * xf.s * cam.k;
     const base = el.dataset.base ?? 'node';
     let cls = base;
-    if (px < 14) cls += ' tiny';
+    if (editing?.id === id) {
+      // the node being edited always shows its full content
+    } else if (px < 14) cls += ' tiny';
     else if (px < 200) cls += ' far';
     if (mode === 'edit' && id === selected) cls += ' selected';
     if (mode === 'present' && path[step] === id) cls += ' current';
@@ -293,11 +307,14 @@ function drawEdges() {
 
 // ---------------------------------------------------------------- camera targets
 
-function viewForNode(id: string): View {
+function viewForNode(id: string, topInset = 0): View {
   const xf = worldXf.get(id)!;
   const h = halfSize(id);
-  const k = Math.min((cam.W * 0.82) / (2 * h.w), (cam.H * 0.82) / (2 * h.h));
-  return { x: xf.x, y: xf.y, k, r: xf.r };
+  const k = Math.min((cam.W * 0.82) / (2 * h.w), ((cam.H - topInset) * 0.86) / (2 * h.h));
+  // Shift the view up so the node sits below toolbars covering the top.
+  const d = -topInset / 2 / k;
+  const r = (xf.r * Math.PI) / 180;
+  return { x: xf.x + d * -Math.sin(r), y: xf.y + d * Math.cos(r), k, r: xf.r };
 }
 
 function overviewView(): View {
@@ -318,7 +335,8 @@ function overviewView(): View {
 
 function focusNode(id: string, animate = true) {
   if (!worldXf.has(id)) return;
-  animate ? cam.flyTo(viewForNode(id)) : cam.set(viewForNode(id));
+  const v = viewForNode(id, editing?.id === id ? 110 : 56);
+  animate ? cam.flyTo(v) : cam.set(v);
 }
 
 function overview(animate = true) {
@@ -413,6 +431,10 @@ function applyState(s: State) {
 
   nodes.clear();
   for (const n of s.nodes) nodes.set(n.id, n);
+  if (editing && !nodes.has(editing.id)) {
+    setStatus('Upravovaný uzol bol v Emacse odstránený', true);
+    finishEdit();
+  }
   for (const [id, el] of els) {
     if (!nodes.has(id)) {
       resizeObserver.unobserve(el);
@@ -470,11 +492,13 @@ interface Drag {
 let drag: Drag | null = null;
 let lastClick: { id: string; t: number } | null = null;
 
-const interactive = (t: Element) => !!t.closest('a, button, video, iframe, input, textarea, .embed');
+const interactive = (t: Element) =>
+  !!t.closest('a, button, video, iframe, input, textarea, .embed, .node.editing');
 
 viewport.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   const target = e.target as Element;
+  if (editing && !target.closest('.node.editing')) saveEdit();
   if (interactive(target)) return;
   const nodeEl = target.closest<HTMLElement>('.node');
   const nodeId = mode === 'edit' && nodeEl ? nodeEl.dataset.id! : null;
@@ -528,7 +552,10 @@ viewport.addEventListener('pointerup', (e) => {
   const now = performance.now();
   if (lastClick && lastClick.id === d.nodeId && now - lastClick.t < 350) {
     lastClick = null;
-    focusNode(d.nodeId);
+    const xf = worldXf.get(d.nodeId)!;
+    const onScreen = (sizes.get(d.nodeId)?.w ?? 360) * xf.s * cam.k;
+    if (mode === 'edit' && onScreen > cam.W * 0.4) startEdit(d.nodeId);
+    else focusNode(d.nodeId);
     return;
   }
   lastClick = { id: d.nodeId, t: now };
@@ -583,6 +610,10 @@ viewport.addEventListener(
 // Clicks inside node content: internal links and click-to-play embeds.
 viewport.addEventListener('click', (e) => {
   const t = e.target as Element;
+  if (t.closest('.node.editing')) {
+    if (t.closest('a')) e.preventDefault();
+    return;
+  }
   const link = t.closest<HTMLElement>('a.pz-link');
   if (link) {
     e.preventDefault();
@@ -617,6 +648,10 @@ function action(name: string) {
       overview();
       updateChrome();
       break;
+    case 'edit':
+      if (selected) startEdit(selected);
+      else setStatus('Najprv vyberte uzol', true);
+      break;
     case 'next':
       goStep(step + 1);
       break;
@@ -643,16 +678,228 @@ const keys: Record<string, string> = {
   ArrowRight: 'next', ' ': 'next', PageDown: 'next',
   ArrowLeft: 'prev', PageUp: 'prev',
   Home: 'overview', o: 'overview', Escape: 'overview',
-  p: 'mode', l: 'links', c: 'cables', f: 'follow', n: 'notes',
+  p: 'mode', l: 'links', c: 'cables', f: 'follow', n: 'notes', e: 'edit', Enter: 'edit',
 };
+// Capture phase: editor shortcuts must win over the editor's own keymap
+// (Ctrl+Enter would otherwise insert a line break first).
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (!editing) return;
+    const save = e.key === 'Enter' && (e.ctrlKey || e.metaKey);
+    if (save || (e.key === 'Escape' && linkPop.hidden)) {
+      e.preventDefault();
+      e.stopPropagation();
+      save ? saveEdit() : cancelEdit();
+    }
+  },
+  true,
+);
 window.addEventListener('keydown', (e) => {
+  if (editing) {
+    if (e.key === 'Escape' && !linkPop.hidden) {
+      closeLinkPop();
+    } else if (e.key === 'Enter' && e.target === editing.titleEl) {
+      e.preventDefault();
+      editing.ed.editor.commands.focus('start');
+    }
+    return;
+  }
   if ((e.target as Element).closest('input, textarea, [contenteditable]')) return;
+  if (mode === 'present' && (e.key === 'Enter' || e.key === 'e')) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const a = keys[e.key];
   if (a) {
     e.preventDefault();
     action(a);
   }
+});
+
+// ---------------------------------------------------------------- WYSIWYG editing
+
+const formatBar = $('#format');
+const linkPop = $<HTMLFormElement>('#linkpop');
+
+function startEdit(id: string) {
+  if (mode !== 'edit') return;
+  if (editing) {
+    if (editing.id === id) return;
+    saveEdit();
+    if (editing) return; // could not save: stay in the current editor
+  }
+  const n = nodes.get(id);
+  const el = els.get(id);
+  if (!n || !el) return;
+  selected = id;
+  const body = el.querySelector('.body') as HTMLElement;
+  const titleEl = el.querySelector('.title') as HTMLElement;
+  body.innerHTML = '';
+  const ed = createOrgEditor(body, n.body ?? '', updateFormatBar);
+  titleEl.contentEditable = 'plaintext-only';
+  titleEl.spellcheck = false;
+  el.classList.add('editing');
+  el.dataset.base = `${el.dataset.base} editing`;
+  editing = { id, ed, baseBody: n.body ?? '', baseTitle: n.title, titleEl, saving: false };
+  formatBar.hidden = false;
+  updateFormatBar();
+  updateChrome();
+  focusNode(id);
+  requestAnimationFrame(() => ed.editor.commands.focus('end'));
+}
+
+function finishEdit() {
+  if (!editing) return;
+  const { id, ed, titleEl } = editing;
+  editing = null;
+  ed.destroy();
+  titleEl.contentEditable = 'false';
+  formatBar.hidden = true;
+  closeLinkPop();
+  const el = els.get(id);
+  if (el) {
+    el.dataset.key = ''; // force a fresh render
+    const n = nodes.get(id);
+    if (n) renderNode(n);
+  }
+  layout();
+}
+
+function cancelEdit() {
+  finishEdit();
+  setStatus('Úprava zrušená');
+}
+
+async function saveEdit() {
+  const e = editing;
+  if (!e || e.saving) return;
+  const title = (e.titleEl.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const bodyChanged = e.ed.dirty();
+  const titleChanged = title !== e.baseTitle && title !== '';
+  if (!bodyChanged && !titleChanged) {
+    finishEdit();
+    return;
+  }
+  e.saving = true;
+  const body = e.ed.value();
+  let ok = true;
+  if (bodyChanged) ok = await sendOp({ op: 'text', id: e.id, base: e.baseBody, body, seq: ++seq });
+  if (ok && titleChanged) {
+    ok = await sendOp({ op: 'title', id: e.id, base: e.baseTitle, title, seq: ++seq });
+    if (!ok && bodyChanged) e.baseBody = ''; // body already written; do not resend it blindly
+  }
+  e.saving = false;
+  if (!ok) {
+    setStatus(`${statusEl.textContent} – úpravu môžete zrušiť (Esc)`, true);
+    return;
+  }
+  // Show the edited text until Emacs sends the freshly exported HTML.
+  const el = els.get(e.id);
+  const html = e.ed.editor.getHTML();
+  finishEdit();
+  if (el && editing === null) {
+    (el.querySelector('.body') as HTMLElement).innerHTML = html;
+    (el.querySelector('.title') as HTMLElement).textContent = title || e.baseTitle;
+    el.dataset.key = '';
+  }
+  setStatus('Uložené do Emacsu (buffer)');
+}
+
+const commands: Record<string, () => void> = {
+  bold: () => editing!.ed.editor.chain().focus().toggleBold().run(),
+  italic: () => editing!.ed.editor.chain().focus().toggleItalic().run(),
+  underline: () => editing!.ed.editor.chain().focus().toggleUnderline().run(),
+  strike: () => editing!.ed.editor.chain().focus().toggleStrike().run(),
+  code: () => editing!.ed.editor.chain().focus().toggleMark('code', { delim: '~' }).run(),
+  verbatim: () => editing!.ed.editor.chain().focus().toggleMark('code', { delim: '=' }).run(),
+  bulletList: () => editing!.ed.editor.chain().focus().toggleBulletList().run(),
+  orderedList: () => editing!.ed.editor.chain().focus().toggleOrderedList().run(),
+  taskList: () => editing!.ed.editor.chain().focus().toggleTaskList().run(),
+  blockquote: () => editing!.ed.editor.chain().focus().toggleBlockquote().run(),
+  undo: () => editing!.ed.editor.chain().focus().undo().run(),
+  redo: () => editing!.ed.editor.chain().focus().redo().run(),
+  math: () => insertMath(false),
+  mathBlock: () => insertMath(true),
+  raw: () =>
+    editing!.ed.editor
+      .chain()
+      .focus()
+      .insertContent({ type: 'orgRaw', attrs: { text: '#+begin_src \n\n#+end_src' } })
+      .run(),
+  link: () => openLinkPop(),
+  save: () => saveEdit(),
+  cancel: () => cancelEdit(),
+};
+
+function insertMath(display: boolean) {
+  const latex = prompt(display ? 'Blokový vzorec (LaTeX)' : 'Vzorec (LaTeX)', '');
+  if (!latex) return;
+  editing!.ed.editor.chain().focus().insertContent({ type: 'mathInline', attrs: { latex, display } }).run();
+}
+
+function updateFormatBar() {
+  if (!editing) return;
+  const ed = editing.ed.editor;
+  const active: Record<string, boolean> = {
+    bold: ed.isActive('bold'),
+    italic: ed.isActive('italic'),
+    underline: ed.isActive('underline'),
+    strike: ed.isActive('strike'),
+    code: ed.isActive('code', { delim: '~' }),
+    verbatim: ed.isActive('code', { delim: '=' }),
+    link: ed.isActive('link'),
+    bulletList: ed.isActive('bulletList'),
+    orderedList: ed.isActive('orderedList'),
+    taskList: ed.isActive('taskList'),
+    blockquote: ed.isActive('blockquote'),
+  };
+  for (const b of formatBar.querySelectorAll<HTMLElement>('button[data-cmd]')) {
+    b.classList.toggle('on', !!active[b.dataset.cmd!]);
+  }
+  (formatBar.querySelector('[data-cmd="undo"]') as HTMLButtonElement).disabled = !ed.can().undo();
+  (formatBar.querySelector('[data-cmd="redo"]') as HTMLButtonElement).disabled = !ed.can().redo();
+}
+
+formatBar.addEventListener('mousedown', (e) => e.preventDefault()); // keep the editor selection
+formatBar.addEventListener('click', (e) => {
+  const b = (e.target as Element).closest<HTMLElement>('button[data-cmd]');
+  if (b && editing) commands[b.dataset.cmd!]?.();
+});
+
+function openLinkPop() {
+  if (!editing) return;
+  const list = linkPop.querySelector('datalist')!;
+  list.innerHTML = [...nodes.values()]
+    .filter((n) => !n.id.startsWith('@'))
+    .map((n) => `<option value="id:${esc(n.id)}">${esc(n.title)}</option>`)
+    .join('');
+  const input = linkPop.elements.namedItem('href') as HTMLInputElement;
+  input.value = editing.ed.editor.getAttributes('link').href ?? '';
+  const r = formatBar.querySelector('[data-cmd="link"]')!.getBoundingClientRect();
+  linkPop.style.left = `${r.left}px`;
+  linkPop.style.top = `${r.bottom + 6}px`;
+  linkPop.hidden = false;
+  input.focus();
+}
+
+function closeLinkPop() {
+  linkPop.hidden = true;
+}
+
+linkPop.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!editing) return;
+  const href = (linkPop.elements.namedItem('href') as HTMLInputElement).value.trim();
+  const chain = editing.ed.editor.chain().focus().extendMarkRange('link');
+  if (!href) chain.unsetLink().run();
+  else if (editing.ed.editor.state.selection.empty && !editing.ed.editor.isActive('link')) {
+    const title = href.startsWith('id:') ? nodes.get(href.slice(3))?.title : undefined;
+    chain.insertContent({ type: 'text', text: title ?? href, marks: [{ type: 'link', attrs: { href } }] }).run();
+  } else chain.setLink({ href }).run();
+  closeLinkPop();
+});
+linkPop.querySelector('[data-unlink]')!.addEventListener('click', () => {
+  editing?.ed.editor.chain().focus().extendMarkRange('link').unsetLink().run();
+  closeLinkPop();
 });
 
 // ---------------------------------------------------------------- start

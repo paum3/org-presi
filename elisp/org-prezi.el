@@ -206,7 +206,8 @@ ID links become in-presentation links; TITLES maps IDs to titles."
               (props (org-entry-properties nil 'standard))
               (title (org-get-heading t t t t))
               (bounds (org-prezi--body-bounds))
-              (body (string-trim (buffer-substring-no-properties (car bounds) (cdr bounds))))
+              (raw (buffer-substring-no-properties (car bounds) (cdr bounds)))
+              (body (string-trim raw))
               parent)
          ;; stack entries: (LEVEL . ID) where ID is :skip inside notes
          (while (and stack (>= (caar stack) level)) (pop stack))
@@ -237,6 +238,7 @@ ID links become in-presentation links; TITLES maps IDs to titles."
                          :type type
                          :media (if media (list :kind (car media) :src (cdr media)) :null)
                          :body body
+                         :raw raw
                          :links (vconcat (org-prezi--links body))
                          :noedge (vconcat (split-string (or (cdr (assoc "PZ_NOEDGE" props)) "")))
                          :edgeStyle (or (cdr (assoc "PZ_EDGE_STYLE" props)) :null)
@@ -253,8 +255,12 @@ ID links become in-presentation links; TITLES maps IDs to titles."
                                (org-prezi--html body titles)
                              ""))
         (plist-put n :notes (org-prezi--html note titles))))
-    ;; Do not ship raw bodies yet (the WYSIWYG editor will need them).
-    (mapcar (lambda (n) (org-plist-delete n :body)) nodes)))
+    ;; The editor receives the exact text (`:raw') as `body'.
+    (mapcar (lambda (n)
+              (let ((n (org-plist-delete n :body)))
+                (plist-put n :body (plist-get n :raw))
+                (org-plist-delete n :raw)))
+            nodes)))
 
 (defun org-prezi--state ()
   "The full presentation state as a plist ready for `json-serialize'."
@@ -322,8 +328,45 @@ ID links become in-presentation links; TITLES maps IDs to titles."
                 (let ((s (org-prezi--fmt v)))
                   (unless (equal s (org-entry-get nil prop))
                     (org-entry-put nil prop s))))))))
+        ("text"
+         (org-with-wide-buffer
+          (unless (org-prezi--goto-id id) (error "Unknown node %s" id))
+          (org-prezi--replace-body (plist-get op :base) (plist-get op :body))))
+        ("title"
+         (org-with-wide-buffer
+          (unless (org-prezi--goto-id id) (error "Unknown node %s" id))
+          (let ((title (plist-get op :title)))
+            (unless (equal (org-get-heading t t t t) (plist-get op :base))
+              (error "Konflikt: nadpis bol medzitým zmenený v Emacse"))
+            (unless (and (stringp title) (not (string-match-p "\n" title)))
+              (error "Neplatný nadpis"))
+            (org-edit-headline title))))
         ("goto" (org-prezi--show-heading id))
         (_ (error "Unknown operation %S" kind))))))
+
+(defun org-prezi--replace-body (base body)
+  "Replace the text of the heading at point with BODY.
+BASE is the text the browser started editing from; when the buffer no
+longer contains it, signal a conflict instead of overwriting.  Blank
+lines before and after the text and sub-headings are left untouched."
+  (unless (and (stringp base) (stringp body)) (error "Missing body"))
+  (let* ((bounds (org-prezi--body-bounds))
+         (beg (car bounds)) (end (cdr bounds))
+         (current (buffer-substring-no-properties beg end)))
+    (unless (equal current base)
+      (error "Konflikt: text uzla bol medzitým zmenený v Emacse"))
+    (let* ((lead (progn (string-match "\\`\\(?:[ \t]*\n\\)*" current) (match-string 0 current)))
+           (trail (progn (string-match "[ \t\n]*\\'" current) (match-string 0 current)))
+           (text (string-trim-right body))
+           (new (cond ((string-empty-p text) (if (string-empty-p (string-trim current)) current ""))
+                      (t (concat lead text (if (string-search "\n" trail) trail "\n"))))))
+      (unless (equal new current)
+        (save-excursion
+          (goto-char beg)
+          (delete-region beg end)
+          ;; Last heading of a buffer without a final newline.
+          (when (and (not (bolp)) (not (string-empty-p new))) (insert "\n"))
+          (insert new))))))
 
 ;;;; Broadcasting
 
