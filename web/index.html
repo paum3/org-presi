@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>org-prezi</title>
+</head>
+<body class="mode-edit">
+  <div id="viewport">
+    <div id="world">
+      <svg id="edges" aria-hidden="true">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5" markerHeight="5"
+                  orient="auto-start-reverse" markerUnits="strokeWidth">
+            <path d="M0,0 L10,5 L0,10 z" />
+          </marker>
+        </defs>
+        <g id="edge-layer"></g>
+      </svg>
+    </div>
+  </div>
+
+  <nav id="toolbar">
+    <button data-action="mode" title="Prepnúť režim (P)">Úpravy</button>
+    <button data-action="overview" title="Prehľad (O)">Prehľad</button>
+    <button data-action="prev" title="Predchádzajúci (←)">‹</button>
+    <span id="step"></span>
+    <button data-action="next" title="Ďalší (→, medzerník)">›</button>
+    <span class="sep"></span>
+    <button data-action="links" class="toggle on" title="Prepojenia z odkazov (L)">Odkazy</button>
+    <button data-action="cables" class="toggle on" title="Káble k rodičom (C)">Káble</button>
+    <button data-action="follow" class="toggle on" title="Sledovať kurzor v Emacse (F)">Sledovať Emacs</button>
+    <button data-action="notes" class="toggle" title="Poznámky rečníka (N)">Poznámky</button>
+  </nav>
+
+  <aside id="notes" hidden></aside>
+  <div id="status"></div>
+  <div id="help">
+    Koliesko: zoom · ťahanie: posun / presun uzla · Shift+koliesko na uzle: veľkosť ·
+    Alt+koliesko: rotácia · dvojklik: priblížiť uzol
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

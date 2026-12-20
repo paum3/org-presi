@@ -1,0 +1,522 @@
+;;; org-prezi.el --- Zoomable Prezi-like presentations from Org in the browser  -*- lexical-binding: t; -*-
+
+;; Version: 0.1.0
+;; Package-Requires: ((emacs "28.1") (org "9.5"))
+;; Keywords: outlines, presentation, hypermedia
+
+;;; Commentary:
+
+;; Every Org heading is a node on an infinite, zoomable canvas shown in
+;; the browser.  Node parameters live in the heading's PROPERTIES drawer:
+;;
+;;   PZ_X, PZ_Y     position relative to the parent node (local units)
+;;   PZ_SCALE       scale relative to the parent (default 1)
+;;   PZ_ROT         rotation in degrees relative to the parent (default 0)
+;;   PZ_W, PZ_H     node width / minimal height in local pixels
+;;   PZ_TYPE        override the detected type (text, image, video, frame ...)
+;;   PZ_EDGE_STYLE  style of edges drawn from this node's links
+;;   PZ_NOEDGE      space separated IDs whose links draw no edge
+;;
+;; Sub-headings are connected to their parent with a cable.  Links of the
+;; form [[id:...]] in a node's text are drawn as edges.  Tags: :frame:,
+;; :hidden:, :noedges:, :nocable:, :notes: (speaker notes of the parent).
+;;
+;; Emacs is the single source of truth.  A tiny HTTP server built into
+;; this file (no external packages) serves the web app, streams the state
+;; to the browser with Server-Sent Events and receives edit operations
+;; over POST.  Operations only modify the buffer; saving is up to you.
+;;
+;; Usage: in an Org buffer run M-x org-prezi-mode.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'seq)
+(require 'org)
+(require 'org-id)
+(require 'ox-html)
+(require 'url-util)
+(require 'subr-x)
+(require 'browse-url)
+
+(defgroup org-prezi nil
+  "Zoomable Prezi-like presentations from Org."
+  :group 'org
+  :prefix "org-prezi-")
+
+(defcustom org-prezi-port 8090
+  "TCP port of the local org-prezi server (bound to 127.0.0.1 only)."
+  :type 'integer)
+
+(defcustom org-prezi-open-browser t
+  "When non-nil, open the browser when `org-prezi-mode' is enabled."
+  :type 'boolean)
+
+(defconst org-prezi--source-dir
+  (file-name-directory (or load-file-name buffer-file-name default-directory)))
+
+(defcustom org-prezi-web-dir
+  (expand-file-name "../web/dist/" org-prezi--source-dir)
+  "Directory containing the built web application."
+  :type 'directory)
+
+(defconst org-prezi--media-extensions
+  '("png" "jpg" "jpeg" "gif" "svg" "webp" "avif"
+    "mp4" "m4v" "webm" "ogv" "mov" "pdf"))
+
+(defconst org-prezi--mime-types
+  '(("html" . "text/html; charset=utf-8")
+    ("js" . "text/javascript; charset=utf-8")
+    ("css" . "text/css; charset=utf-8")
+    ("json" . "application/json")
+    ("svg" . "image/svg+xml") ("png" . "image/png")
+    ("jpg" . "image/jpeg") ("jpeg" . "image/jpeg")
+    ("gif" . "image/gif") ("webp" . "image/webp") ("avif" . "image/avif")
+    ("ico" . "image/x-icon")
+    ("woff" . "font/woff") ("woff2" . "font/woff2") ("ttf" . "font/ttf")
+    ("mp4" . "video/mp4") ("m4v" . "video/mp4") ("webm" . "video/webm")
+    ("ogv" . "video/ogg") ("mov" . "video/quicktime")
+    ("pdf" . "application/pdf")))
+
+(defvar org-prezi--server nil "The listening server process.")
+(defvar org-prezi--clients nil "Connected Server-Sent Events client processes.")
+(defvar org-prezi--buffer nil "The Org buffer being presented.")
+(defvar org-prezi--version 0 "Incremented on every state broadcast.")
+(defvar org-prezi--acks (make-hash-table :test 'equal)
+  "Browser client id -> sequence number of its last applied operation.")
+(defvar org-prezi--timer nil "Debounce timer for state broadcasts.")
+(defvar org-prezi--ping-timer nil "Keep-alive timer for SSE clients.")
+(defvar org-prezi--last-focus nil "ID of the node last reported as focused.")
+(defvar org-prezi--html-cache (make-hash-table :test 'equal)
+  "Org body text -> exported HTML.")
+
+;;;; Helpers
+
+(defun org-prezi-url ()
+  "Return the URL of the presentation."
+  (format "http://127.0.0.1:%d/" org-prezi-port))
+
+(defun org-prezi--fmt (n)
+  "Format number N compactly for a property value."
+  (let ((s (string-trim-right (string-trim-right (format "%.3f" n) "0+") "\\.")))
+    (if (member s '("-0" "")) "0" s)))
+
+(defun org-prezi--num (props key)
+  "Return numeric value of property KEY in alist PROPS, or :null."
+  (let ((v (cdr (assoc key props))))
+    (if (and v (string-match-p
+                "\\`[ \t]*[-+]?[0-9]*\\.?[0-9]+\\(?:[eE][-+]?[0-9]+\\)?[ \t]*\\'" v))
+        (string-to-number v)
+      :null)))
+
+(defun org-prezi--fallback-id ()
+  "Temporary node id built from the outline path of the heading at point."
+  (concat "@" (mapconcat #'identity (org-get-outline-path t) "\x1f")))
+
+(defun org-prezi--body-bounds ()
+  "Return (BEG . END) of the text of the heading at point.
+The text starts after planning lines and drawers and ends before the
+next heading of any level, so sub-headings are never included."
+  (save-excursion
+    (org-back-to-heading t)
+    (let ((end (save-excursion (outline-next-heading) (point))))
+      (org-end-of-meta-data t)
+      (cons (min (point) end) end))))
+
+(defun org-prezi--file-url (path)
+  "URL under which the server serves local file PATH."
+  (concat "/file/" (url-hexify-string
+                    (expand-file-name path (file-name-directory
+                                            (or (buffer-file-name) default-directory))))))
+
+(defun org-prezi--media (body)
+  "If BODY consists of a single link to media, return (KIND . SRC)."
+  (when (string-match "\\`\\[\\[\\([^]]+\\)\\]\\(?:\\[[^]]*\\]\\)?\\]\\'" body)
+    (let ((link (match-string 1 body)))
+      (cond
+       ((string-match (concat "youtube\\.com/watch\\?\\(?:.*&\\)?v=\\([A-Za-z0-9_-]+\\)"
+                              "\\|youtu\\.be/\\([A-Za-z0-9_-]+\\)"
+                              "\\|youtube\\.com/\\(?:embed\\|shorts\\)/\\([A-Za-z0-9_-]+\\)")
+                      link)
+        (cons "youtube" (or (match-string 1 link) (match-string 2 link) (match-string 3 link))))
+       ((string-match "vimeo\\.com/\\(?:.*/\\)?\\([0-9]+\\)" link)
+        (cons "vimeo" (match-string 1 link)))
+       ((string-match "\\`\\(?:file:\\)?\\([^:]+\\.\\([A-Za-z0-9]+\\)\\)\\'" link)
+        (let ((file (match-string 1 link))
+              (ext (downcase (match-string 2 link))))
+          (cond ((member ext '("png" "jpg" "jpeg" "gif" "svg" "webp" "avif"))
+                 (cons "image" (org-prezi--file-url file)))
+                ((member ext '("mp4" "m4v" "webm" "ogv" "mov"))
+                 (cons "video" (org-prezi--file-url file))))))
+       ((string-match "\\`https?://.*\\.\\(png\\|jpe?g\\|gif\\|svg\\|webp\\)\\'" link)
+        (cons "image" link))))))
+
+(defconst org-prezi--id-link-re
+  "\\[\\[id:\\([^]]+\\)\\]\\(?:\\[\\([^]]*\\)\\]\\)?\\]")
+
+(defun org-prezi--links (body)
+  "Return the list of IDs linked from BODY."
+  (let (ids (start 0))
+    (while (string-match org-prezi--id-link-re body start)
+      (cl-pushnew (match-string 1 body) ids :test #'equal)
+      (setq start (match-end 0)))
+    (nreverse ids)))
+
+(defun org-prezi--export (body titles)
+  "Export Org BODY to an HTML fragment.
+ID links become in-presentation links; TITLES maps IDs to titles."
+  (let ((text (replace-regexp-in-string
+               org-prezi--id-link-re
+               (lambda (m)
+                 (let ((id (match-string 1 m))
+                       (desc (match-string 2 m)))
+                   (format "@@html:<a class=\"pz-link\" data-id=\"%s\" href=\"#\">@@%s@@html:</a>@@"
+                           (org-html-encode-plain-text id)
+                           (or desc (gethash id titles) id))))
+               body t t)))
+    (condition-case err
+        (let ((org-export-with-broken-links 'mark))
+          (org-export-string-as
+           text 'html t
+           '(:with-toc nil :section-numbers nil :with-broken-links mark
+             :html-with-latex verbatim :with-sub-superscript {})))
+      (error (format "<pre class=\"pz-error\">%s\n\n%s</pre>"
+                     (org-html-encode-plain-text (error-message-string err))
+                     (org-html-encode-plain-text body))))))
+
+(defun org-prezi--html (body titles)
+  "Cached HTML of BODY."
+  (if (string-empty-p body) ""
+    (let ((key (concat body "\0" (mapconcat #'identity (org-prezi--links body) ","))))
+      (or (gethash key org-prezi--html-cache)
+          (puthash key (org-prezi--export body titles) org-prezi--html-cache)))))
+
+;;;; Reading the buffer
+
+(defun org-prezi--collect ()
+  "Return a list of node plists describing the current buffer."
+  (let ((nodes '()) (stack '()) (notes '()) (order 0)
+        (titles (make-hash-table :test 'equal)))
+    (org-with-wide-buffer
+     (goto-char (point-min))
+     (unless (org-at-heading-p) (outline-next-heading))
+     (while (and (org-at-heading-p) (not (eobp)))
+       (let* ((level (org-outline-level))
+              (tags (mapcar #'substring-no-properties (org-get-tags nil t)))
+              (props (org-entry-properties nil 'standard))
+              (title (org-get-heading t t t t))
+              (bounds (org-prezi--body-bounds))
+              (body (string-trim (buffer-substring-no-properties (car bounds) (cdr bounds))))
+              parent)
+         ;; stack entries: (LEVEL . ID) where ID is :skip inside notes
+         (while (and stack (>= (caar stack) level)) (pop stack))
+         (setq parent (cdar stack))
+         (cond
+          ((eq parent :skip) (push (cons level :skip) stack))
+          ((member "notes" tags)
+           (when parent (push (cons parent body) notes))
+           (push (cons level :skip) stack))
+          (t
+           (let* ((id (or (cdr (assoc "ID" props)) (org-prezi--fallback-id)))
+                  (media (org-prezi--media body))
+                  (type (or (cdr (assoc "PZ_TYPE" props))
+                            (and (member "frame" tags) "frame")
+                            (car media)
+                            "text")))
+             (puthash id title titles)
+             (push (cons level id) stack)
+             (push (list :id id :parent (or parent :null) :level level
+                         :order (cl-incf order) :title title
+                         :tags (vconcat tags)
+                         :x (org-prezi--num props "PZ_X")
+                         :y (org-prezi--num props "PZ_Y")
+                         :scale (org-prezi--num props "PZ_SCALE")
+                         :rot (org-prezi--num props "PZ_ROT")
+                         :w (org-prezi--num props "PZ_W")
+                         :h (org-prezi--num props "PZ_H")
+                         :type type
+                         :media (if media (list :kind (car media) :src (cdr media)) :null)
+                         :body body
+                         :links (vconcat (org-prezi--links body))
+                         :noedge (vconcat (split-string (or (cdr (assoc "PZ_NOEDGE" props)) "")))
+                         :edgeStyle (or (cdr (assoc "PZ_EDGE_STYLE" props)) :null)
+                         :line (line-number-at-pos))
+                   nodes))))
+         (outline-next-heading))))
+    (setq nodes (nreverse nodes))
+    (dolist (n nodes)
+      (let ((body (plist-get n :body))
+            (note (mapconcat #'cdr (seq-filter (lambda (c) (equal (car c) (plist-get n :id)))
+                                               (reverse notes))
+                             "\n\n")))
+        (plist-put n :html (if (equal (plist-get n :media) :null)
+                               (org-prezi--html body titles)
+                             ""))
+        (plist-put n :notes (org-prezi--html note titles))))
+    ;; Do not ship raw bodies yet (the WYSIWYG editor will need them).
+    (mapcar (lambda (n) (org-plist-delete n :body)) nodes)))
+
+(defun org-prezi--state ()
+  "The full presentation state as a plist ready for `json-serialize'."
+  (with-current-buffer org-prezi--buffer
+    (list :type "state"
+          :version (cl-incf org-prezi--version)
+          :file (buffer-name)
+          :title (or (cadr (assoc "TITLE" (org-collect-keywords '("TITLE"))))
+                     (buffer-name))
+          :acks org-prezi--acks
+          :nodes (vconcat (org-prezi--collect)))))
+
+;;;; Writing to the buffer
+
+(defun org-prezi--goto-id (id)
+  "Move point to the heading of node ID.  Return non-nil when found."
+  (let ((pos (if (string-prefix-p "@" id)
+                 (let ((path (split-string (substring id 1) "\x1f")) found)
+                   (goto-char (point-min))
+                   (while (and (not found) (re-search-forward org-outline-regexp-bol nil t))
+                     (when (equal (org-get-outline-path t) path)
+                       (setq found (line-beginning-position))))
+                   found)
+               (org-find-entry-with-id id))))
+    (when pos (goto-char pos) t)))
+
+(defun org-prezi--id-at-point ()
+  "Node id of the heading containing point, or nil."
+  (save-excursion
+    (unless (org-before-first-heading-p)
+      (org-back-to-heading t)
+      (while (and (member "notes" (org-get-tags nil t)) (org-up-heading-safe)))
+      (or (org-entry-get nil "ID") (org-prezi--fallback-id)))))
+
+(defun org-prezi--show-heading (id)
+  "Move point in the presentation buffer and its windows to node ID."
+  (let ((pos (org-with-wide-buffer (and (org-prezi--goto-id id) (point)))))
+    (when pos
+      (setq org-prezi--last-focus id)
+      (when (or (< pos (point-min)) (> pos (point-max))) (widen))
+      (goto-char pos)
+      (if (fboundp 'org-fold-show-context)
+          (org-fold-show-context 'org-goto)
+        (with-no-warnings (org-show-context 'org-goto)))
+      (dolist (w (get-buffer-window-list (current-buffer) nil t))
+        (set-window-point w pos)))))
+
+(defun org-prezi--apply-op (op)
+  "Apply the browser operation OP (a plist) to the presentation buffer."
+  (let ((kind (plist-get op :op))
+        (id (plist-get op :id)))
+    (unless (buffer-live-p org-prezi--buffer) (error "No presentation buffer"))
+    (unless (stringp id) (error "Missing node id"))
+    (with-current-buffer org-prezi--buffer
+      (pcase kind
+        ("transform"
+         (org-with-wide-buffer
+          (unless (org-prezi--goto-id id) (error "Unknown node %s" id))
+          (when (string-prefix-p "@" id) (org-id-get-create))
+          (pcase-dolist (`(,key . ,prop) '((:x . "PZ_X") (:y . "PZ_Y")
+                                           (:scale . "PZ_SCALE") (:rot . "PZ_ROT")
+                                           (:w . "PZ_W") (:h . "PZ_H")))
+            (let ((v (plist-get op key)))
+              (when (numberp v)
+                (let ((s (org-prezi--fmt v)))
+                  (unless (equal s (org-entry-get nil prop))
+                    (org-entry-put nil prop s))))))))
+        ("goto" (org-prezi--show-heading id))
+        (_ (error "Unknown operation %S" kind))))))
+
+;;;; Broadcasting
+
+(defun org-prezi--event (data)
+  "Encode plist DATA as one SSE event."
+  (encode-coding-string (concat "data: " (json-serialize data) "\n\n") 'utf-8))
+
+(defun org-prezi--send-to-clients (bytes)
+  "Send BYTES to every SSE client, dropping dead ones."
+  (dolist (p org-prezi--clients)
+    (condition-case nil
+        (process-send-string p bytes)
+      (error (setq org-prezi--clients (delq p org-prezi--clients))))))
+
+(defun org-prezi--broadcast-state ()
+  "Send the current state to all clients."
+  (setq org-prezi--timer nil)
+  (when (and org-prezi--clients (buffer-live-p org-prezi--buffer))
+    (org-prezi--send-to-clients (org-prezi--event (org-prezi--state)))))
+
+(defun org-prezi--schedule-broadcast (&rest _)
+  "Broadcast the state shortly, coalescing rapid changes."
+  (when (timerp org-prezi--timer) (cancel-timer org-prezi--timer))
+  (setq org-prezi--timer (run-with-timer 0.25 nil #'org-prezi--broadcast-state)))
+
+(defun org-prezi--post-command ()
+  "Tell the browser which node point is in."
+  (when org-prezi--clients
+    (let ((id (ignore-errors (org-prezi--id-at-point))))
+      (when (and id (not (equal id org-prezi--last-focus)))
+        (setq org-prezi--last-focus id)
+        (org-prezi--send-to-clients (org-prezi--event (list :type "focus" :id id)))))))
+
+(defun org-prezi--ping ()
+  "Keep SSE connections alive."
+  (org-prezi--send-to-clients ": ping\n\n"))
+
+;;;; HTTP server
+
+(defun org-prezi--send (proc status type body)
+  "Send a complete HTTP response and close PROC."
+  (let ((bytes (if (multibyte-string-p body) (encode-coding-string body 'utf-8) body)))
+    (process-send-string
+     proc (format "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+                  status (pcase status (200 "OK") (400 "Bad Request") (404 "Not Found") (_ "Error"))
+                  type (length bytes)))
+    (process-send-string proc bytes)
+    (process-send-eof proc)))
+
+(defun org-prezi--send-file (proc file)
+  "Send FILE to PROC, or a 404."
+  (if (not (file-regular-p file))
+      (org-prezi--send proc 404 "text/plain" "Not found")
+    (org-prezi--send
+     proc 200
+     (or (cdr (assoc (downcase (or (file-name-extension file) "")) org-prezi--mime-types))
+         "application/octet-stream")
+     (with-temp-buffer
+       (set-buffer-multibyte nil)
+       (insert-file-contents-literally file)
+       (buffer-string)))))
+
+(defun org-prezi--media-file-p (file)
+  "Non-nil when FILE has an extension the server may serve from disk."
+  (member (downcase (or (file-name-extension file) "")) org-prezi--media-extensions))
+
+(defun org-prezi--route (proc method path body)
+  "Answer request METHOD PATH with BODY on PROC."
+  (let ((path (decode-coding-string (url-unhex-string (car (split-string path "?"))) 'utf-8)))
+    (cond
+     ((and (equal method "GET") (equal path "/api/events"))
+      (process-send-string
+       proc "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n")
+      (push proc org-prezi--clients)
+      (when (buffer-live-p org-prezi--buffer)
+        (process-send-string proc (org-prezi--event (org-prezi--state)))))
+     ((and (equal method "GET") (equal path "/api/state"))
+      (org-prezi--send proc 200 "application/json" (json-serialize (org-prezi--state))))
+     ((and (equal method "POST") (equal path "/api/op"))
+      (let* ((op (json-parse-string body :object-type 'plist :null-object nil :false-object nil))
+             (client (plist-get op :client))
+             (seq (plist-get op :seq)))
+        (org-prezi--apply-op op)
+        (when (and (stringp client) (numberp seq))
+          (puthash client seq org-prezi--acks)
+          (org-prezi--schedule-broadcast))
+        (org-prezi--send proc 200 "application/json" "{\"ok\":true}")))
+     ((and (equal method "GET") (string-prefix-p "/file/" path))
+      (let ((file (substring path 6)))
+        (if (org-prezi--media-file-p file)
+            (org-prezi--send-file proc file)
+          (org-prezi--send proc 404 "text/plain" "Not found"))))
+     ((equal method "GET")
+      (let* ((web (file-name-as-directory (expand-file-name org-prezi-web-dir)))
+             (rel (if (equal path "/") "index.html" (substring path 1)))
+             (file (expand-file-name rel web))
+             (dir (and (buffer-live-p org-prezi--buffer)
+                       (with-current-buffer org-prezi--buffer default-directory))))
+        (cond ((and (string-prefix-p web file) (file-regular-p file))
+               (org-prezi--send-file proc file))
+              ;; Relative media referenced from the Org file (e.g. inline images).
+              ((and dir (org-prezi--media-file-p rel))
+               (org-prezi--send-file proc (expand-file-name rel dir)))
+              (t (org-prezi--send proc 404 "text/plain" "Not found")))))
+     (t (org-prezi--send proc 404 "text/plain" "Not found")))))
+
+(defun org-prezi--filter (proc chunk)
+  "Accumulate request data for PROC and answer complete requests."
+  (let ((data (concat (or (process-get proc :buf) "") chunk)))
+    (process-put proc :buf data)
+    (when-let ((hend (string-search "\r\n\r\n" data)))
+      (let* ((lines (split-string (substring data 0 hend) "\r\n"))
+             (req (split-string (car lines) " "))
+             (len (or (cl-some (lambda (l)
+                                 (when (string-match "\\`content-length:[ \t]*\\([0-9]+\\)" (downcase l))
+                                   (string-to-number (match-string 1 (downcase l)))))
+                               (cdr lines))
+                      0))
+             (body (substring data (+ hend 4))))
+        (when (>= (length body) len)
+          (process-put proc :buf nil)
+          (condition-case err
+              (org-prezi--route proc (nth 0 req) (or (nth 1 req) "/")
+                                (decode-coding-string body 'utf-8))
+            (error
+             (message "org-prezi: %s" (error-message-string err))
+             (ignore-errors
+               (org-prezi--send proc 400 "text/plain; charset=utf-8"
+                                (error-message-string err))))))))))
+
+(defun org-prezi--sentinel (proc _event)
+  "Forget PROC once it is closed."
+  (unless (process-live-p proc)
+    (setq org-prezi--clients (delq proc org-prezi--clients))))
+
+(defun org-prezi--start-server ()
+  "Start the HTTP server unless it is running."
+  (unless (process-live-p org-prezi--server)
+    (setq org-prezi--server
+          (make-network-process
+           :name "org-prezi" :server t :host 'local :family 'ipv4
+           :service org-prezi-port :noquery t :coding 'binary
+           :filter #'org-prezi--filter :sentinel #'org-prezi--sentinel))
+    (setq org-prezi--ping-timer (run-with-timer 20 20 #'org-prezi--ping))))
+
+(defun org-prezi-stop-server ()
+  "Stop the server and disconnect all browsers."
+  (interactive)
+  (dolist (p org-prezi--clients) (ignore-errors (delete-process p)))
+  (setq org-prezi--clients nil)
+  (when (timerp org-prezi--ping-timer) (cancel-timer org-prezi--ping-timer))
+  (when (timerp org-prezi--timer) (cancel-timer org-prezi--timer))
+  (when (process-live-p org-prezi--server) (delete-process org-prezi--server))
+  (setq org-prezi--server nil org-prezi--ping-timer nil org-prezi--timer nil))
+
+;;;; Minor mode
+
+(defun org-prezi--kill-buffer ()
+  "Turn the mode off when the presented buffer dies."
+  (org-prezi-mode -1))
+
+;;;###autoload
+(define-minor-mode org-prezi-mode
+  "Present the current Org buffer as a zoomable canvas in the browser."
+  :lighter " Prezi"
+  (if org-prezi-mode
+      (progn
+        (unless (derived-mode-p 'org-mode)
+          (setq org-prezi-mode nil)
+          (user-error "org-prezi-mode works only in Org buffers"))
+        (when (and (buffer-live-p org-prezi--buffer)
+                   (not (eq org-prezi--buffer (current-buffer))))
+          (with-current-buffer org-prezi--buffer (org-prezi-mode -1)))
+        (setq org-prezi--buffer (current-buffer))
+        (add-hook 'after-change-functions #'org-prezi--schedule-broadcast nil t)
+        (add-hook 'post-command-hook #'org-prezi--post-command nil t)
+        (add-hook 'kill-buffer-hook #'org-prezi--kill-buffer nil t)
+        (org-prezi--start-server)
+        (org-prezi--schedule-broadcast)
+        (when org-prezi-open-browser (browse-url (org-prezi-url)))
+        (message "org-prezi: %s" (org-prezi-url)))
+    (remove-hook 'after-change-functions #'org-prezi--schedule-broadcast t)
+    (remove-hook 'post-command-hook #'org-prezi--post-command t)
+    (remove-hook 'kill-buffer-hook #'org-prezi--kill-buffer t)
+    (when (eq org-prezi--buffer (current-buffer))
+      (setq org-prezi--buffer nil)
+      (org-prezi-stop-server))))
+
+;;;###autoload
+(defun org-prezi-open ()
+  "Open the presentation in the browser."
+  (interactive)
+  (browse-url (org-prezi-url)))
+
+(provide 'org-prezi)
+;;; org-prezi.el ends here

@@ -1,0 +1,665 @@
+import 'katex/dist/katex.min.css';
+import './style.css';
+import renderMathInElement from 'katex/contrib/auto-render';
+import { Camera, View } from './camera';
+import { Xf, clamp, compose, toLocal } from './geometry';
+import type { FocusMsg, PNode, State } from './types';
+
+// ---------------------------------------------------------------- DOM
+
+const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector(sel) as T;
+const viewport = $('#viewport');
+const world = $('#world');
+const edgeLayer = $<SVGGElement>('#edge-layer');
+const notesPanel = $('#notes');
+const statusEl = $('#status');
+const stepEl = $('#step');
+
+// ---------------------------------------------------------------- state
+
+type Mode = 'edit' | 'present';
+interface Override {
+  xf: Partial<Xf>;
+  /** Sequence number of the op carrying it; Infinity while still being edited. */
+  seq: number;
+}
+
+const clientId = Math.random().toString(36).slice(2, 10);
+let seq = 0;
+let firstState = true;
+let mode: Mode = 'edit';
+const opts = { links: true, cables: true, follow: true, notes: false };
+
+const nodes = new Map<string, PNode>();
+const els = new Map<string, HTMLElement>();
+const sizes = new Map<string, { w: number; h: number }>();
+const worldXf = new Map<string, Xf>();
+const overrides = new Map<string, Override>();
+let auto = new Map<string, { x: number; y: number }>();
+let path: string[] = [];
+let step = -1;
+let selected: string | null = null;
+
+const cam = new Camera(viewport, world, () => updateLOD());
+
+// ---------------------------------------------------------------- geometry
+
+const defaultWidth = (n: PNode) => n.w ?? (n.type === 'frame' ? 1600 : n.media ? 480 : 360);
+
+/** Positions for nodes that have no PZ_X / PZ_Y yet. */
+function autoPositions(list: PNode[]) {
+  const groups = new Map<string | null, PNode[]>();
+  for (const n of list) {
+    const key = n.parent && list.some((m) => m.id === n.parent) ? n.parent : null;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(n);
+  }
+  const res = new Map<string, { x: number; y: number }>();
+  for (const [parent, kids] of groups) {
+    kids.forEach((n, i) => {
+      const off = i - (kids.length - 1) / 2;
+      res.set(n.id, parent === null ? { x: off * 1400, y: 0 } : { x: off * 440, y: 440 });
+    });
+  }
+  return res;
+}
+
+function localXf(n: PNode): Xf {
+  const o = overrides.get(n.id)?.xf ?? {};
+  const a = auto.get(n.id) ?? { x: 0, y: 0 };
+  return {
+    x: o.x ?? n.x ?? a.x,
+    y: o.y ?? n.y ?? a.y,
+    s: o.s ?? n.scale ?? 1,
+    r: o.r ?? n.rot ?? 0,
+  };
+}
+
+function computeWorld() {
+  worldXf.clear();
+  const visit = (n: PNode): Xf => {
+    const known = worldXf.get(n.id);
+    if (known) return known;
+    const p = n.parent ? nodes.get(n.parent) : undefined;
+    const xf = p ? compose(visit(p), localXf(n)) : localXf(n);
+    worldXf.set(n.id, xf);
+    return xf;
+  };
+  nodes.forEach(visit);
+}
+
+function parentXf(n: PNode): Xf {
+  return (n.parent && worldXf.get(n.parent)) || { x: 0, y: 0, s: 1, r: 0 };
+}
+
+/** Half size of a node in world units (rotation ignored). */
+function halfSize(id: string) {
+  let sz = sizes.get(id);
+  const el = els.get(id);
+  if (!sz && el && el.offsetWidth) {
+    sz = { w: el.offsetWidth, h: el.offsetHeight };
+    sizes.set(id, sz);
+  }
+  sz ??= { w: 360, h: 200 };
+  const s = worldXf.get(id)!.s;
+  return { w: (sz.w * s) / 2, h: (sz.h * s) / 2 };
+}
+
+// ---------------------------------------------------------------- rendering
+
+const esc = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+function mediaHtml(n: PNode): string | null {
+  const m = n.media;
+  if (!m) return null;
+  const src = esc(m.src);
+  switch (m.kind) {
+    case 'image':
+      return `<img src="${src}" alt="${esc(n.title)}" draggable="false">`;
+    case 'video':
+      return `<video src="${src}" controls preload="metadata"></video>`;
+    case 'youtube':
+      return `<div class="embed" data-kind="youtube" data-src="${src}"
+        style="background-image:url(https://img.youtube.com/vi/${src}/hqdefault.jpg)">
+        <button class="play" aria-label="Prehrať">▶</button></div>`;
+    case 'vimeo':
+      return `<div class="embed" data-kind="vimeo" data-src="${src}"
+        style="background-image:url(https://vumbnail.com/${src}.jpg)">
+        <button class="play" aria-label="Prehrať">▶</button></div>`;
+  }
+  return null;
+}
+
+const resizeObserver = new ResizeObserver((entries) => {
+  let changed = false;
+  for (const e of entries) {
+    const el = e.target as HTMLElement;
+    const id = el.dataset.id!;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const old = sizes.get(id);
+    if (!old || old.w !== w || old.h !== h) {
+      sizes.set(id, { w, h });
+      changed = true;
+    }
+  }
+  if (changed) drawEdges();
+});
+
+function renderNode(n: PNode) {
+  let el = els.get(n.id);
+  if (!el) {
+    el = document.createElement('div');
+    el.dataset.id = n.id;
+    el.innerHTML = '<div class="title"></div><div class="body"></div>';
+    world.appendChild(el);
+    els.set(n.id, el);
+    resizeObserver.observe(el);
+  }
+  const key = JSON.stringify([n.title, n.type, n.media, n.html, n.tags, n.w, n.h]);
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.dataset.base = ['node', `type-${n.type}`, ...n.tags.map((t) => `tag-${t}`)].join(' ');
+  el.className = el.dataset.base;
+  el.style.width = `${defaultWidth(n)}px`;
+  el.style.minHeight = n.h ? `${n.h}px` : '';
+  el.querySelector('.title')!.textContent = n.title;
+  const body = el.querySelector('.body') as HTMLElement;
+  body.innerHTML = mediaHtml(n) ?? n.html;
+  renderMath(body);
+}
+
+function renderMath(el: HTMLElement) {
+  renderMathInElement(el, {
+    delimiters: [
+      { left: '\\[', right: '\\]', display: true },
+      { left: '$$', right: '$$', display: true },
+      { left: '\\(', right: '\\)', display: false },
+    ],
+    throwOnError: false,
+  });
+}
+
+function layout() {
+  computeWorld();
+  for (const [id, el] of els) {
+    const xf = worldXf.get(id);
+    if (!xf) continue;
+    el.style.transform = `translate(${xf.x}px, ${xf.y}px) rotate(${xf.r}deg) scale(${xf.s}) translate(-50%, -50%)`;
+    el.style.zIndex = String(nodes.get(id)!.level);
+  }
+  drawEdges();
+  updateLOD();
+}
+
+/** Semantic zoom: show detail according to the on-screen size of each node. */
+function updateLOD() {
+  for (const [id, el] of els) {
+    const xf = worldXf.get(id);
+    if (!xf) continue;
+    const px = (sizes.get(id)?.w ?? 360) * xf.s * cam.k;
+    const base = el.dataset.base ?? 'node';
+    let cls = base;
+    if (px < 14) cls += ' tiny';
+    else if (px < 200) cls += ' far';
+    if (mode === 'edit' && id === selected) cls += ' selected';
+    if (mode === 'present' && path[step] === id) cls += ' current';
+    if (el.className !== cls) el.className = cls;
+  }
+}
+
+// ---------------------------------------------------------------- edges
+
+function clipToBox(c: Xf, tx: number, ty: number, h: { w: number; h: number }) {
+  const dx = tx - c.x;
+  const dy = ty - c.y;
+  const f = Math.min(dx ? h.w / Math.abs(dx) : Infinity, dy ? h.h / Math.abs(dy) : Infinity);
+  return f >= 1 ? { x: c.x, y: c.y } : { x: c.x + dx * f, y: c.y + dy * f };
+}
+
+function edgePath(from: string, to: string, style: string, kind: 'cable' | 'link') {
+  const A = worldXf.get(from)!;
+  const B = worldXf.get(to)!;
+  const ha = halfSize(from);
+  const hb = halfSize(to);
+  const width = Math.max(0.3, 2.5 * Math.min(A.s, B.s));
+  let d: string;
+  if (kind === 'cable') {
+    // Leave the parent and enter the child through the facing sides.
+    const dx = B.x - A.x;
+    const dy = B.y - A.y;
+    const vertical = Math.abs(dy) * (ha.w + hb.w) >= Math.abs(dx) * (ha.h + hb.h);
+    let p1, p2, c1, c2;
+    if (vertical) {
+      const sy = Math.sign(dy) || 1;
+      p1 = { x: A.x, y: A.y + sy * ha.h };
+      p2 = { x: B.x, y: B.y - sy * hb.h };
+      const m = (p2.y - p1.y) / 2;
+      c1 = { x: p1.x, y: p1.y + m };
+      c2 = { x: p2.x, y: p2.y - m };
+    } else {
+      const sx = Math.sign(dx) || 1;
+      p1 = { x: A.x + sx * ha.w, y: A.y };
+      p2 = { x: B.x - sx * hb.w, y: B.y };
+      const m = (p2.x - p1.x) / 2;
+      c1 = { x: p1.x + m, y: p1.y };
+      c2 = { x: p2.x - m, y: p2.y };
+    }
+    d = `M${p1.x},${p1.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${p2.x},${p2.y}`;
+  } else {
+    const p1 = clipToBox(A, B.x, B.y, ha);
+    const p2 = clipToBox(B, A.x, A.y, hb);
+    if (style === 'line') {
+      d = `M${p1.x},${p1.y} L${p2.x},${p2.y}`;
+    } else {
+      const mx = (p1.x + p2.x) / 2;
+      const my = (p1.y + p2.y) / 2;
+      const k = 0.18;
+      d = `M${p1.x},${p1.y} Q${mx - (p2.y - p1.y) * k},${my + (p2.x - p1.x) * k} ${p2.x},${p2.y}`;
+    }
+  }
+  const arrow = kind === 'link' && style !== 'line' && style !== 'curve';
+  return `<path class="edge ${kind} style-${esc(style)}" d="${d}" style="stroke-width:${width}px"${
+    arrow ? ' marker-end="url(#arrow)"' : ''
+  }/>`;
+}
+
+/** A child placed inside its parent's box (e.g. in a frame) needs no cable. */
+function insideParent(n: PNode) {
+  const p = worldXf.get(n.parent!)!;
+  const c = worldXf.get(n.id)!;
+  const h = halfSize(n.parent!);
+  return Math.abs(c.x - p.x) < h.w && Math.abs(c.y - p.y) < h.h;
+}
+
+function drawEdges() {
+  const parts: string[] = [];
+  for (const n of nodes.values()) {
+    if (!worldXf.has(n.id)) continue;
+    if (opts.cables && n.parent && nodes.has(n.parent) && !n.tags.includes('nocable') && !insideParent(n)) {
+      parts.push(edgePath(n.parent, n.id, 'cable', 'cable'));
+    }
+    if (opts.links && !n.tags.includes('noedges')) {
+      for (const t of n.links) {
+        if (t !== n.id && nodes.has(t) && !n.noedge.includes(t)) {
+          parts.push(edgePath(n.id, t, n.edgeStyle ?? 'arrow', 'link'));
+        }
+      }
+    }
+  }
+  edgeLayer.innerHTML = parts.join('');
+}
+
+// ---------------------------------------------------------------- camera targets
+
+function viewForNode(id: string): View {
+  const xf = worldXf.get(id)!;
+  const h = halfSize(id);
+  const k = Math.min((cam.W * 0.82) / (2 * h.w), (cam.H * 0.82) / (2 * h.h));
+  return { x: xf.x, y: xf.y, k, r: xf.r };
+}
+
+function overviewView(): View {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const id of worldXf.keys()) {
+    if (mode === 'present' && nodes.get(id)!.tags.includes('hidden')) continue;
+    const xf = worldXf.get(id)!;
+    const h = halfSize(id);
+    x0 = Math.min(x0, xf.x - h.w);
+    x1 = Math.max(x1, xf.x + h.w);
+    y0 = Math.min(y0, xf.y - h.h);
+    y1 = Math.max(y1, xf.y + h.h);
+  }
+  if (!isFinite(x0)) return { x: 0, y: 0, k: 1, r: 0 };
+  const k = Math.min((cam.W * 0.9) / (x1 - x0), (cam.H * 0.9) / (y1 - y0));
+  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, k, r: 0 };
+}
+
+function focusNode(id: string, animate = true) {
+  if (!worldXf.has(id)) return;
+  animate ? cam.flyTo(viewForNode(id)) : cam.set(viewForNode(id));
+}
+
+function overview(animate = true) {
+  animate ? cam.flyTo(overviewView()) : cam.set(overviewView());
+}
+
+// ---------------------------------------------------------------- presentation path
+
+function goStep(i: number) {
+  step = clamp(i, -1, path.length - 1);
+  if (step < 0) overview();
+  else {
+    selected = path[step];
+    focusNode(path[step]);
+  }
+  updateChrome();
+}
+
+function updateChrome() {
+  stepEl.textContent = step < 0 ? `– / ${path.length}` : `${step + 1} / ${path.length}`;
+  const modeBtn = $('[data-action="mode"]');
+  modeBtn.textContent = mode === 'edit' ? 'Úpravy' : 'Prezentácia';
+  document.body.className = `mode-${mode}`;
+  for (const k of ['links', 'cables', 'follow', 'notes'] as const) {
+    $(`[data-action="${k}"]`).classList.toggle('on', opts[k]);
+  }
+  const current = mode === 'present' && step >= 0 ? path[step] : selected;
+  const n = current ? nodes.get(current) : undefined;
+  notesPanel.hidden = !opts.notes;
+  if (opts.notes) {
+    notesPanel.innerHTML = n
+      ? `<h3>${esc(n.title)}</h3>${n.notes || '<p class="muted">Bez poznámok.</p>'}`
+      : '<p class="muted">Vyberte uzol.</p>';
+    renderMath(notesPanel);
+  }
+  updateLOD();
+}
+
+function setMode(m: Mode) {
+  mode = m;
+  path = [...nodes.values()].filter((n) => !n.tags.includes('hidden')).map((n) => n.id);
+  if (m === 'present') {
+    const i = selected ? path.indexOf(selected) : -1;
+    goStep(i);
+  } else updateChrome();
+}
+
+// ---------------------------------------------------------------- server sync
+
+function setStatus(text: string, error = false) {
+  statusEl.textContent = text;
+  statusEl.classList.toggle('error', error);
+}
+
+async function sendOp(op: Record<string, unknown>) {
+  try {
+    const res = await fetch('/api/op', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...op, client: clientId }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return true;
+  } catch (e) {
+    setStatus(`Chyba: ${(e as Error).message}`, true);
+    return false;
+  }
+}
+
+/** Write the current override of a node to Org. */
+async function commitTransform(id: string, keys: (keyof Xf)[]) {
+  const o = overrides.get(id);
+  const n = nodes.get(id);
+  if (!o || !n) return;
+  const mine = ++seq;
+  o.seq = mine;
+  const xf = localXf(n);
+  const op: Record<string, unknown> = { op: 'transform', id, seq: mine };
+  const names: Record<keyof Xf, string> = { x: 'x', y: 'y', s: 'scale', r: 'rot' };
+  for (const k of keys) op[names[k]] = Math.round(xf[k] * 1000) / 1000;
+  if (!(await sendOp(op)) && overrides.get(id) === o) {
+    overrides.delete(id);
+    layout();
+  }
+}
+
+function applyState(s: State) {
+  // Overrides already written by Emacs are no longer needed: this is what
+  // stops our own edits from bouncing back while they are in flight.
+  const ack = s.acks?.[clientId] ?? 0;
+  for (const [id, o] of overrides) if (o.seq <= ack) overrides.delete(id);
+
+  nodes.clear();
+  for (const n of s.nodes) nodes.set(n.id, n);
+  for (const [id, el] of els) {
+    if (!nodes.has(id)) {
+      resizeObserver.unobserve(el);
+      el.remove();
+      els.delete(id);
+      sizes.delete(id);
+    }
+  }
+  for (const n of s.nodes) renderNode(n);
+  auto = autoPositions(s.nodes);
+  path = s.nodes.filter((n) => !n.tags.includes('hidden')).map((n) => n.id);
+  if (step >= path.length) step = path.length - 1;
+  document.title = s.title;
+  layout();
+  updateChrome();
+  setStatus(`${s.file} · v${s.version}`);
+  if (firstState) {
+    firstState = false;
+    requestAnimationFrame(() => overview(false));
+  }
+}
+
+function onFocus(m: FocusMsg) {
+  if (!opts.follow || !nodes.has(m.id)) return;
+  selected = m.id;
+  if (mode === 'present') {
+    const i = path.indexOf(m.id);
+    if (i >= 0) step = i;
+  }
+  focusNode(m.id);
+  updateChrome();
+}
+
+function connect() {
+  const es = new EventSource('/api/events');
+  es.onopen = () => setStatus('Pripojené k Emacsu');
+  es.onerror = () => setStatus('Odpojené od Emacsu – skúšam znova…', true);
+  es.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'state') applyState(msg as State);
+    else if (msg.type === 'focus') onFocus(msg as FocusMsg);
+  };
+}
+
+// ---------------------------------------------------------------- pointer interaction
+
+interface Drag {
+  pointer: number;
+  sx: number;
+  sy: number;
+  moved: boolean;
+  nodeId: string | null;
+  start: Xf | null; // world transform of the dragged node at start
+}
+let drag: Drag | null = null;
+let lastClick: { id: string; t: number } | null = null;
+
+const interactive = (t: Element) => !!t.closest('a, button, video, iframe, input, textarea, .embed');
+
+viewport.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const target = e.target as Element;
+  if (interactive(target)) return;
+  const nodeEl = target.closest<HTMLElement>('.node');
+  const nodeId = mode === 'edit' && nodeEl ? nodeEl.dataset.id! : null;
+  drag = {
+    pointer: e.pointerId,
+    sx: e.clientX,
+    sy: e.clientY,
+    moved: false,
+    nodeId: nodeEl?.dataset.id ?? null,
+    start: nodeId ? { ...worldXf.get(nodeId)! } : null,
+  };
+  viewport.setPointerCapture(e.pointerId);
+});
+
+viewport.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.pointer) return;
+  const dx = e.clientX - drag.sx;
+  const dy = e.clientY - drag.sy;
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  drag.moved = true;
+  if (drag.start && drag.nodeId) {
+    // Move the node (and with it its whole subtree) in world space.
+    const n = nodes.get(drag.nodeId)!;
+    const d = cam.screenDelta(dx, dy);
+    const local = toLocal(parentXf(n), drag.start.x + d.x, drag.start.y + d.y);
+    const o = overrides.get(n.id);
+    overrides.set(n.id, { xf: { ...(o?.xf ?? {}), x: local.x, y: local.y }, seq: Infinity });
+    viewport.classList.add('dragging');
+    layout();
+  } else {
+    cam.panBy(e.movementX, e.movementY);
+  }
+});
+
+viewport.addEventListener('pointerup', (e) => {
+  if (!drag || e.pointerId !== drag.pointer) return;
+  const d = drag;
+  drag = null;
+  viewport.classList.remove('dragging');
+  if (d.moved) {
+    // Write to Org only once the mouse is released.
+    if (d.start && d.nodeId) commitTransform(d.nodeId, ['x', 'y']);
+    return;
+  }
+  // A click.
+  if (!d.nodeId) {
+    selected = null;
+    updateChrome();
+    return;
+  }
+  const now = performance.now();
+  if (lastClick && lastClick.id === d.nodeId && now - lastClick.t < 350) {
+    lastClick = null;
+    focusNode(d.nodeId);
+    return;
+  }
+  lastClick = { id: d.nodeId, t: now };
+  selected = d.nodeId;
+  if (mode === 'present') {
+    const i = path.indexOf(d.nodeId);
+    if (i >= 0) goStep(i);
+  } else {
+    if (opts.follow) sendOp({ op: 'goto', id: d.nodeId });
+    updateChrome();
+  }
+});
+
+viewport.addEventListener('pointercancel', () => {
+  drag = null;
+});
+
+
+// Shift+wheel scales, Alt+wheel rotates the node under the pointer (edit mode).
+const pendingWheel = new Map<string, { timer: number; keys: Set<keyof Xf> }>();
+viewport.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    const delta = e.deltaY || e.deltaX;
+    const nodeEl = (e.target as Element).closest<HTMLElement>('.node');
+    if (mode === 'edit' && nodeEl && (e.shiftKey || e.altKey)) {
+      const n = nodes.get(nodeEl.dataset.id!)!;
+      const cur = localXf(n);
+      const o = overrides.get(n.id);
+      const xf = { ...(o?.xf ?? {}) };
+      if (e.shiftKey) xf.s = clamp(cur.s * Math.exp(-delta * 0.0015), 0.01, 100);
+      else xf.r = Math.round(cur.r + Math.sign(delta) * 2);
+      overrides.set(n.id, { xf, seq: Infinity });
+      layout();
+      const pending = pendingWheel.get(n.id) ?? { timer: 0, keys: new Set<keyof Xf>() };
+      pending.keys.add(e.shiftKey ? 's' : 'r');
+      clearTimeout(pending.timer);
+      pending.timer = window.setTimeout(() => {
+        pendingWheel.delete(n.id);
+        commitTransform(n.id, [...pending.keys]);
+      }, 450);
+      pendingWheel.set(n.id, pending);
+      return;
+    }
+    const speed = e.ctrlKey ? 0.01 : 0.0015; // ctrlKey: trackpad pinch
+    cam.zoomAt(e.clientX, e.clientY, Math.exp(-delta * speed));
+  },
+  { passive: false },
+);
+
+// Clicks inside node content: internal links and click-to-play embeds.
+viewport.addEventListener('click', (e) => {
+  const t = e.target as Element;
+  const link = t.closest<HTMLElement>('a.pz-link');
+  if (link) {
+    e.preventDefault();
+    const id = link.dataset.id!;
+    if (nodes.has(id)) {
+      selected = id;
+      focusNode(id);
+      updateChrome();
+    }
+    return;
+  }
+  const embed = t.closest<HTMLElement>('.embed');
+  if (embed && !embed.querySelector('iframe')) {
+    const src = encodeURIComponent(embed.dataset.src!);
+    const url =
+      embed.dataset.kind === 'youtube'
+        ? `https://www.youtube-nocookie.com/embed/${src}?autoplay=1&rel=0`
+        : `https://player.vimeo.com/video/${src}?autoplay=1`;
+    embed.innerHTML = `<iframe src="${url}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
+  }
+});
+
+// ---------------------------------------------------------------- toolbar & keys
+
+function action(name: string) {
+  switch (name) {
+    case 'mode':
+      setMode(mode === 'edit' ? 'present' : 'edit');
+      break;
+    case 'overview':
+      step = -1;
+      overview();
+      updateChrome();
+      break;
+    case 'next':
+      goStep(step + 1);
+      break;
+    case 'prev':
+      goStep(step - 1);
+      break;
+    case 'links':
+    case 'cables':
+    case 'follow':
+    case 'notes':
+      opts[name] = !opts[name];
+      drawEdges();
+      updateChrome();
+      break;
+  }
+}
+
+$('#toolbar').addEventListener('click', (e) => {
+  const b = (e.target as Element).closest<HTMLElement>('button[data-action]');
+  if (b) action(b.dataset.action!);
+});
+
+const keys: Record<string, string> = {
+  ArrowRight: 'next', ' ': 'next', PageDown: 'next',
+  ArrowLeft: 'prev', PageUp: 'prev',
+  Home: 'overview', o: 'overview', Escape: 'overview',
+  p: 'mode', l: 'links', c: 'cables', f: 'follow', n: 'notes',
+};
+window.addEventListener('keydown', (e) => {
+  if ((e.target as Element).closest('input, textarea, [contenteditable]')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const a = keys[e.key];
+  if (a) {
+    e.preventDefault();
+    action(a);
+  }
+});
+
+// ---------------------------------------------------------------- start
+
+cam.apply();
+updateChrome();
+// A static export embeds the state; otherwise talk to Emacs.
+const embedded = (window as unknown as { PREZI_STATE?: State }).PREZI_STATE;
+if (embedded) applyState(embedded);
+else connect();

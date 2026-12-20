@@ -1,0 +1,85 @@
+#+TITLE: org-prezi
+
+Zoomovateľné prezentácie v štýle Prezi z Org súboru. Každý heading je
+uzol na nekonečnom plátne v prehliadači. Emacs je jediný zdroj pravdy:
+zmeny z prehliadača sa zapisujú do bufferu (ukladáš sám, funguje undo).
+
+* Inštalácia
+Nepotrebuje žiadne ďalšie balíky. Webová časť je už zostavená v =web/dist=.
+
+#+begin_src emacs-lisp
+(add-to-list 'load-path "~/cesta/org-prezi/elisp")
+(require 'org-prezi)
+;; voliteľne: (setq org-prezi-port 8090)
+#+end_src
+
+V Org bufferi: =M-x org-prezi-mode=. Otvorí sa http://127.0.0.1:8090/
+(server počúva iba na localhoste). Vypnutie: znova =M-x org-prezi-mode=.
+
+Vyskúšaj =examples/demo.org=.
+
+* Vlastnosti uzla (PROPERTIES)
+| Vlastnosť       | Význam                                                 |
+|-----------------+--------------------------------------------------------|
+| =PZ_X=, =PZ_Y=  | poloha relatívne k rodičovi                            |
+| =PZ_SCALE=      | mierka relatívne k rodičovi (predvolene 1)             |
+| =PZ_ROT=        | rotácia v stupňoch relatívne k rodičovi                |
+| =PZ_W=, =PZ_H=  | šírka / minimálna výška uzla                           |
+| =PZ_TYPE=       | vynútený typ (text, image, video, youtube, vimeo, frame) |
+| =PZ_EDGE_STYLE= | štýl šípok z odkazov: arrow, dashed, curve, line       |
+| =PZ_NOEDGE=     | ID oddelené medzerou, ku ktorým sa šípka nekreslí      |
+
+Uzly bez polohy sa rozmiestnia automaticky. Uzol bez =ID= dostane =ID=
+až pri prvej úprave z prehliadača.
+
+* Tagy
+- =:frame:= rámec (deti vnútri neťahajú kábel)
+- =:hidden:= preskočí sa v prezentácii
+- =:notes:= podheading s poznámkami rečníka pre rodiča
+- =:noedges:= bez šípok z odkazov, =:nocable:= bez kábla k rodičovi
+- každý tag sa stane CSS triedou =tag-NAZOV= (napr. =:highlight:=, =:dark:=, =:circle:=)
+
+* Obsah
+- Text sa renderuje cez ox-html, LaTeX cez KaTeX (=\(...\)=, =\[...\]=).
+- Telo tvorené iba odkazom na obrázok, video, YouTube alebo Vimeo je
+  mediálny uzol. Videá sa prehrávajú až po kliknutí.
+- Odkazy =[[id:...]]= sa vykreslia ako šípky a po kliknutí na ne kamera
+  preletí k cieľu.
+
+* Ovládanie v prehliadači
+| Akcia                    | Ovládanie                         |
+|--------------------------+-----------------------------------|
+| zoom / posun             | koliesko / ťahanie pozadia        |
+| presun uzla (+ podstrom) | ťahanie uzla (zápis po pustení)   |
+| veľkosť / rotácia        | Shift+koliesko / Alt+koliesko     |
+| priblížiť uzol           | dvojklik                          |
+| režim úpravy/prezentácia | P                                 |
+| ďalší / predchádzajúci   | → medzerník / ←                   |
+| prehľad                  | O, Esc, Home                      |
+| odkazy, káble            | L, C                              |
+| sledovať Emacs, poznámky | F, N                              |
+
+Klik na uzol presunie kurzor v Emacse; pohyb kurzora v Emacse presunie kameru.
+
+* Vývoj webovej časti
+#+begin_src sh
+cd web && npm install
+npm run dev     # hot reload, API sa preposiela do Emacsu na :8090
+npm run build   # zostaví web/dist, ktorý servíruje Emacs
+#+end_src
+
+* Architektúra
+- =elisp/org-prezi.el=: HTTP server bez závislostí (statické súbory, médiá,
+  Server-Sent Events pre stav Emacs → prehliadač, POST =/api/op= pre
+  operácie prehliadač → Emacs), parser headingov, zápis do PROPERTIES.
+- Spätná slučka: každá operácia nesie ID klienta a poradové číslo, Emacs
+  posiela späť potvrdenia (=acks=). Prehliadač si lokálnu zmenu drží, kým
+  ju Emacs nepotvrdí, takže ho vlastné zmeny „neprepíšu".
+- =web/src=: kamera (plynulý van Wijkov prelet), DOM + CSS transformácie,
+  SVG vrstva s káblami a šípkami, sémantické približovanie.
+
+* Ďalšie etapy
+- WYSIWYG úprava textu (TipTap/ProseMirror ↔ org)
+- vytváranie a mazanie uzlov, kreslenie odkazov myšou
+- statický export do jedného HTML
+- okno rečníka

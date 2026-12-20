@@ -1,0 +1,122 @@
+#+TITLE: org-prezi – ukážka
+
+* Vitajte v org-prezi
+:PROPERTIES:
+:ID:       demo-uvod
+:PZ_X:     0
+:PZ_Y:     0
+:PZ_W:     520
+:END:
+Každý *heading* je uzol na nekonečnom plátne. Podnadpisy sú s rodičom
+spojené káblom, odkazy ako [[id:demo-latex]] sa vykreslia ako šípky.
+
+- Koliesko myši: približovanie
+- Ťahanie pozadia: posun
+- Ťahanie uzla: presun (zapíše sa do =PROPERTIES=)
+
+** Poznámky :notes:
+Privítať publikum, predstaviť sa.
+
+** Obrázky
+:PROPERTIES:
+:ID:       demo-obrazky
+:PZ_X:     -700
+:PZ_Y:     650
+:PZ_SCALE: 0.8
+:END:
+Obrázok je uzol, ktorého telo tvorí iba odkaz na súbor.
+
+*** Hory
+:PROPERTIES:
+:ID:       demo-hory
+:PZ_X:     -260
+:PZ_Y:     520
+:PZ_SCALE: 0.6
+:PZ_ROT:   -6
+:END:
+[[file:img/hory.svg]]
+
+*** Mesto
+:PROPERTIES:
+:ID:       demo-mesto
+:PZ_X:     260
+:PZ_Y:     520
+:PZ_SCALE: 0.6
+:PZ_ROT:   5
+:END:
+[[file:img/mesto.svg]]
+
+** Video
+:PROPERTIES:
+:ID:       demo-video
+:PZ_X:     0
+:PZ_Y:     700
+:PZ_SCALE: 0.8
+:END:
+Video z YouTube a Vimea sa prehrá až po kliknutí.
+
+*** YouTube
+:PROPERTIES:
+:ID:       demo-youtube
+:PZ_X:     0
+:PZ_Y:     520
+:PZ_SCALE: 0.7
+:END:
+[[https://www.youtube.com/watch?v=aqz-KE-bpKQ]]
+
+** Matematika
+:PROPERTIES:
+:ID:       demo-latex
+:PZ_X:     700
+:PZ_Y:     650
+:PZ_SCALE: 0.8
+:PZ_EDGE_STYLE: dashed
+:END:
+Inline vzorec \(e^{i\pi} + 1 = 0\) a blokový:
+
+\[ \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2} \]
+
+Späť na [[id:demo-uvod][úvod]].
+
+* Rámec s detailmi :frame:
+:PROPERTIES:
+:ID:       demo-ramec
+:PZ_X:     1700
+:PZ_Y:     300
+:PZ_W:     1400
+:PZ_H:     900
+:END:
+
+** Detail A
+:PROPERTIES:
+:ID:       demo-detail-a
+:PZ_X:     -320
+:PZ_Y:     40
+:PZ_SCALE: 0.5
+:END:
+Malý uzol vnútri rámca. Priblížte sa naň.
+
+** Detail B
+:PROPERTIES:
+:ID:       demo-detail-b
+:PZ_X:     320
+:PZ_Y:     40
+:PZ_SCALE: 0.5
+:PZ_NOEDGE: demo-uvod
+:END:
+Tento odkaz na [[id:demo-uvod][úvod]] nemá šípku (=PZ_NOEDGE=).
+
+*** Ešte hlbšie
+:PROPERTIES:
+:PZ_X:     0
+:PZ_Y:     420
+:PZ_SCALE: 0.3
+:END:
+Uzol bez =ID= – dostane ho, až keď ho prvýkrát presuniete.
+
+* Skrytý uzol :hidden:
+:PROPERTIES:
+:PZ_X:     -1500
+:PZ_Y:     0
+:END:
+V prezentácii sa preskočí, v režime úprav je viditeľný.
