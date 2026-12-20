@@ -1,0 +1,424 @@
+#+TITLE: org-prezi – manuál
+#+STARTUP: overview
+
+Úplný prehľad toho, čo org-prezi vie a ako čo zmeniť. Tento súbor sa
+aktualizuje pri každej novej funkcii. Kratší úvod je v [[file:README.org]].
+
+* Rýchly štart
+1. Do konfigurácie Emacsu:
+   #+begin_src emacs-lisp
+   (add-to-list 'load-path "~/Library/org/el/org-prezi/elisp")
+   (require 'org-prezi)
+   #+end_src
+2. Otvor org súbor a zapni =M-x org-prezi-mode=. Otvorí sa
+   http://127.0.0.1:8090/ (server počúva iba na localhoste).
+3. Vypnutie: znova =M-x org-prezi-mode=.
+
+Emacs je jediný zdroj pravdy: všetko, čo urobíš v prehliadači, sa zapíše
+do bufferu. Ukladáš sám (=C-x C-s=) a funguje =undo=.
+
+Ukážka: [[file:examples/demo.org]].
+
+** Nastavenia Emacsu (=M-x customize-group RET org-prezi=)
+| Premenná                 | Význam                                  | Predvolené  |
+|--------------------------+-----------------------------------------+-------------|
+| =org-prezi-port=         | port lokálneho servera                  | =8090=      |
+| =org-prezi-open-browser= | otvoriť prehliadač pri zapnutí módu     | =t=         |
+| =org-prezi-web-dir=      | priečinok so zostavenou webovou časťou  | =web/dist/= |
+
+Príkazy: =org-prezi-mode=, =org-prezi-open= (znova otvoriť prehliadač),
+=org-prezi-stop-server=, =org-prezi-refresh-screenshots= (nové náhľady
+webových stránok), =org-prezi-export= (statický export, pozri nižšie).
+
+Ďalšie premenné: =org-prezi-screenshot-*= (pozri [[*Webové stránky (náhľad ako obrázok)][Webové stránky]]),
+=books-directory= (pozri [[*PDF (knihy, články)][PDF]]).
+
+* Nastavenia celej prezentácie (hlavička súboru)
+Píšu sa *pred prvý nadpis* (=*=). Oba zápisy sú rovnocenné:
+
+#+begin_example
+#+PROPERTY: PZ_BG #1e2230
+#+PZ_BG: #1e2230
+#+end_example
+
+Zmena sa v prehliadači prejaví hneď po úprave bufferu (netreba ukladať).
+Farby: akýkoľvek CSS zápis – =#1e2230=, =rgb(30 34 48)=, =navy=, …
+
+** Kompletný príklad
+#+begin_example
+#+TITLE: Moja prezentácia
+#+PROPERTY: PZ_THEME dark
+#+PROPERTY: PZ_RADIUS 0
+#+PROPERTY: PZ_BG #101418
+#+PROPERTY: PZ_FG #2c3440
+#+PROPERTY: PZ_GRID 32 16
+#+PROPERTY: PZ_DOT 3
+#+PROPERTY: PZ_DOT_SHAPE square
+#+PROPERTY: PZ_TITLE_SIZE 220
+#+PROPERTY: PZ_TITLE_COLOR #e0a400
+#+PROPERTY: PZ_TITLE_Y -700
+#+end_example
+
+** Téma (=PZ_THEME=)
+Téma mení naraz farby, rohy uzlov, rámiky, tiene, písmo aj predvolenú
+mriežku. Ostatné =PZ_*= nastavenia majú prednosť pred témou, takže
+tému môžeš ďalej doladiť.
+
+| Hodnota     | Vzhľad                                                         |
+|-------------+----------------------------------------------------------------|
+| =paper=     | predvolená: svetlá, zaoblené rohy, jemný tieň                  |
+| =minimal=   | biela, hranaté rohy, tenká čierna linka, bez tieňov, Helvetica |
+| =dark=      | tmavé plátno aj uzly, mierne zaoblené rohy                     |
+| =blueprint= | modrý technický výkres, biele obrysy, monospace, štvorcová mriežka |
+| =brutal=    | neo-brutalizmus: hrubé čierne obrysy, tvrdý posunutý tieň      |
+| =glass=     | fialové plátno, priesvitné rozmazané uzly, veľké zaoblenie     |
+| =chalk=     | tabuľa: zelené pozadie, čiarkované kriedové obrysy             |
+
+** Rohy uzlov (=PZ_RADIUS=)
+Zaoblenie rohov v px, nezávisle od témy. =0= = hranaté rohy.
+Rámce (=:frame:=) majú dvojnásobné zaoblenie.
+
+** Pozadie a mriežka
+| Nastavenie     | Význam                                                       | Predvolené  |
+|----------------+--------------------------------------------------------------+-------------|
+| =PZ_BG=        | farba pozadia                                                | podľa témy  |
+| =PZ_FG=        | farba „pixelov“ mriežky (popredie)                           | podľa témy  |
+| =PZ_GRID=      | rozostup v px: =30=, alebo vodorovne a zvislo =40 20=; =none= mriežku vypne | podľa témy (22) |
+| =PZ_DOT=       | veľkosť pixelu v px (najviac rozostup)                       | podľa témy (2) |
+| =PZ_DOT_SHAPE= | =circle= (krúžok) alebo =square= (štvorec)                    | podľa témy  |
+
+Mriežka je pevná na obrazovke (tapeta), pri posune a zoome plátna sa
+nehýbe.
+
+Nápady:
+- milimetrový papier: =PZ_GRID 10=, =PZ_DOT 1=, =PZ_DOT_SHAPE square=
+- riedke bodky: =PZ_GRID 60=, =PZ_DOT 4=
+- vodorovné „riadky“: =PZ_GRID 4 40=, =PZ_DOT 2=, =PZ_DOT_SHAPE square=
+- čisté pozadie: =PZ_GRID none=
+
+** Nadpis prezentácie na plátne
+Text sa berie z =#+TITLE:=. Bez =#+TITLE= sa nadpis nezobrazí.
+
+| Nastavenie        | Význam                                                  | Predvolené      |
+|-------------------+---------------------------------------------------------+-----------------|
+| =PZ_TITLE=        | =no= nadpis skryje; iný text nahradí =#+TITLE=            | =#+TITLE=       |
+| =PZ_TITLE_SIZE=   | veľkosť písma (v jednotkách plátna)                     | =160=           |
+| =PZ_TITLE_COLOR=  | farba                                                   | farba textu témy |
+| =PZ_TITLE_FONT=   | písmo, napr. =Georgia, serif=                            | písmo témy      |
+| =PZ_TITLE_X=      | vodorovná poloha *stredu* nadpisu                       | stred uzlov     |
+| =PZ_TITLE_Y=      | zvislá poloha stredu (záporné = vyššie)                 | nad najvyšším uzlom |
+
+Súradnice sú rovnaké ako =PZ_X= / =PZ_Y= uzlov najvyššej úrovne (os y
+ide nadol). Bez =PZ_TITLE_X/Y= sa nadpis počíta z uzlov, takže sa pohne,
+keď presunieš najvyšší uzol – pevné súradnice tomu zabránia.
+Nadpis sa zahŕňa do prehľadu (=O=). Myšou sa zatiaľ ťahať nedá.
+
+* Uzly
+Každý org nadpis (=*=, =**=, …) je uzol. Podnadpis je s rodičom spojený
+„káblom“ a jeho poloha, mierka a rotácia sú *relatívne k rodičovi*.
+
+** Vlastnosti uzla (=:PROPERTIES:=)
+| Vlastnosť       | Význam                                                   | Ako zmeniť myšou            |
+|-----------------+----------------------------------------------------------+-----------------------------|
+| =ID=            | identifikátor (pre odkazy); doplní sa sám pri úprave     | –                           |
+| =PZ_X=, =PZ_Y=  | poloha stredu relatívne k rodičovi                       | ťahanie uzla                |
+| =PZ_SCALE=      | mierka relatívne k rodičovi (1 = normálna)               | Shift+koliesko              |
+| =PZ_ROT=        | rotácia v stupňoch                                       | Alt+koliesko                |
+| =PZ_W=          | šírka                                                    | úchop na pravej hrane / v rohu |
+| =PZ_H=          | minimálna výška (obsah sa nikdy neoreže)                 | úchop na spodnej hrane / v rohu |
+| =PZ_TYPE=       | vynútený typ: =text=, =image=, =video=, =youtube=, =vimeo=, =frame= | –                |
+| =PZ_EDGE_STYLE= | štýl šípok z odkazov: =arrow=, =dashed=, =curve=, =line=     | klik na šípku → menu        |
+| =PZ_NOEDGE=     | ID (oddelené medzerou), ku ktorým sa šípka nekreslí      | klik na šípku → Skryť       |
+
+Uzly bez =PZ_X= / =PZ_Y= sa rozmiestnia automaticky.
+
+Predvolená šírka: text 360, médiá 480, rámec 1600.
+
+** Zmena veľkosti myšou
+V režime úprav vyber uzol – objavia sa tri biele úchopy:
+- pravá hrana: šírka (=PZ_W=)
+- spodná hrana: výška (=PZ_H=)
+- pravý dolný roh: oboje
+
+Uzol rastie symetricky okolo stredu, takže jeho poloha ani poloha
+podnadpisov sa nemení. Zápis do org prebehne po pustení myši.
+
+** Tagy
+| Tag          | Efekt                                                        |
+|--------------+--------------------------------------------------------------|
+| =:frame:=    | rámec – veľká skupina; deti vnútri nemajú kábel              |
+| =:hidden:=   | v režime prezentácie sa skryje a preskočí                    |
+| =:notes:=    | podnadpis s poznámkami rečníka pre rodiča (nie je uzlom)     |
+| =:noedges:=  | z uzla sa nekreslia šípky odkazov                            |
+| =:nocable:=  | uzol nemá kábel k rodičovi                                   |
+| =:highlight:= | zvýraznené pozadie                                          |
+| =:dark:=     | tmavý uzol                                                   |
+| =:circle:=   | okrúhly uzol s textom na stred                               |
+
+Každý tag sa stane CSS triedou =tag-NAZOV=, takže si vieš dopísať
+vlastné štýly (pozri [[*Vlastné štýly a témy][Vlastné štýly a témy]]).
+
+** Obsah uzla
+- Text sa renderuje cez ox-html: odstavce, zoznamy, tabuľky, kód, odkazy.
+- *Obrázok v texte:* odkaz na obrázok bez popisu na samostatnom riadku.
+  Cesta môže byť relatívna k org súboru, absolútna alebo s =~=. Veľkosť
+  cez =#+ATTR_HTML:= (inak max. šírka uzla):
+  #+begin_example
+  ,**** Hory a mesto
+  Úvodný text.
+
+  ,#+ATTR_HTML: :width 200
+  [[file:img/hory.svg]]
+
+  [[file:~/obrazky/mesto.png]]
+
+  Ďalší text.
+  #+end_example
+  Odkaz *s popisom* (=[[file:x.png][popis]]=) ostane obyčajným odkazom.
+- LaTeX cez KaTeX: =\( ... \)=, =\[ ... \]=, =$$ ... $$=.
+- Telo tvorené *iba* odkazom na obrázok, video, YouTube alebo Vimeo je
+  mediálny uzol. Videá sa prehrajú až po kliknutí. Odkaz môže byť
+  v zátvorkách aj holý; v tele nesmie byť nič iné:
+  #+begin_example
+  ,**** Video
+  https://www.youtube.com/watch?v=xwqweBa58is
+
+  ,**** Obrázok
+  [[file:img/hory.svg]]
+  #+end_example
+  Podporované: YouTube (=watch?v==, =youtu.be/=, =shorts/=, =embed/=),
+  Vimeo, lokálne súbory =png jpg gif svg webp avif= a =mp4 m4v webm ogv mov=,
+  obrázky a videá z webu (=https://…png=, =https://…webm= a pod.),
+  PDF (pozri nižšie).
+- Predpona =mpv:= (odkaz pre mpv v Emacse) sa ignoruje, video sa prehrá
+  priamo v uzle: =[[mpv:https://…/video.webm][popis]]=.
+- Stránka súboru na Wikimedia Commons (=commons.wikimedia.org/wiki/File:…=)
+  sa automaticky zmení na samotný súbor.
+- Odkaz musí viesť na *súbor* videa (alebo YouTube/Vimeo), nie na
+  webovú stránku, na ktorej je video vložené.
+
+** Webové stránky (náhľad ako obrázok)
+Telo uzla tvorí iba odkaz na webovú stránku (nie na obrázok, video,
+YouTube, Vimeo ani PDF):
+#+begin_example
+,**** Fonograf
+https://en.wikipedia.org/wiki/Phonograph
+
+,**** Fonograf
+[[https://en.wikipedia.org/wiki/Phonograph][Wikipédia]]
+#+end_example
+
+- Emacs urobí snímku vrchu stránky prehliadačom bez okna (headless)
+  a uloží ju do =/tmp/org-prezi-shots/=. Použije prvý nájdený z: Brave,
+  Chromium, Chrome, potom Firefox. Beží s vlastným dočasným profilom,
+  takže nekoliduje s otvoreným prehliadačom. (qutebrowser snímky bez
+  okna robiť nevie.) Kým sa robí, uzol ukazuje „Načítavam náhľad…“.
+- Náhľad má vždy pomer 16:10, orezaný zhora – aj dlhé stránky (wiki)
+  vyzerajú rovnako.
+- *Otvorenie stránky:* v prezentácii klik na obrázok; v úpravách
+  tlačidlo ↗ v rohu (klik tam slúži na výber a ťahanie).
+- Snímka sa robí iba raz; nový náhľad: =M-x org-prezi-refresh-screenshots=
+  (zmaže všetky a urobia sa znova). =/tmp= sa vymaže pri reštarte.
+- Ak sa snímka nepodarí (stránka sa nenačíta do 45 s, chýba Firefox),
+  uzol ukáže „Náhľad sa nepodaril“ (detaily v bufferi
+  =*org-prezi-screenshot*=); skúsiš znova cez
+  =org-prezi-refresh-screenshots=.
+
+Nastavenia (=M-x customize-group RET org-prezi=):
+| Premenná                        | Význam                              | Predvolené                 |
+|---------------------------------+-------------------------------------+----------------------------|
+| =org-prezi-screenshot-dir=      | kam sa ukladajú snímky              | =/tmp/org-prezi-shots/=    |
+| =org-prezi-screenshot-size=     | veľkosť okna prehliadača            | =(1280 . 800)=             |
+| =org-prezi-screenshot-function= | funkcia vracajúca príkaz na snímku  | =org-prezi-screenshot-auto= |
+| =org-prezi-chromium-browsers=   | poradie hľadania Chromium prehliadačov | =brave=, =chromium=, … |
+
+Vynútiť konkrétny prehliadač:
+#+begin_src emacs-lisp
+(setq org-prezi-screenshot-function #'org-prezi-screenshot-chromium) ; Brave
+(setq org-prezi-screenshot-function #'org-prezi-screenshot-firefox)
+#+end_src
+
+** PDF (knihy, články)
+Telo uzla tvorí iba odkaz na PDF; za =::= môže byť úvodná strana:
+#+begin_example
+,**** Kniha
+[[file:~/knihy/sicp.pdf::42]]
+#+end_example
+Funguje aj =pdf:= / =docview:= odkaz alebo =https://…/subor.pdf=.
+
+*Odkaz =book:=* – cesta je relatívna k premennej =books-directory=
+(nastav si ju v konfigurácii Emacsu):
+#+begin_example
+(setq books-directory "~/knihy/")
+
+,**** SICP
+[[book:programovanie/sicp.pdf::42]]   →  ~/knihy/programovanie/sicp.pdf, strana 42
+#+end_example
+Ak =books-directory= nie je nastavená, cesta sa berie relatívne k org súboru.
+
+- V uzle sa zobrazí strana (pdf.js) a lišta =‹ 42 / 657 › ⛶=.
+- Listovanie: tlačidlá =‹ ›= alebo *↑ / ↓* – platí pre vybraný uzol
+  (úpravy) alebo aktuálny krok (prezentácia). ←/→ a PageUp/PageDown
+  ostávajú na posun prezentácie (aj pre prezentačné ovládače).
+- *⛶* otvorí PDF na celú obrazovku vo vstavanom prehliadači PDF
+  (hľadanie, obsah, zoom, režim prezentácie) na aktuálnej strane.
+  Zavrie sa cez =Esc= alebo =✕=.
+- Strana, na ktorej si skončil, sa pamätá, kým neobnovíš stránku;
+  do org súboru sa nezapisuje. Trvalo ju zmeníš číslom za =::=.
+- Väčšiu stranu dosiahneš šírkou uzla (úchopy, =PZ_W=) alebo =PZ_SCALE=.
+- Celý súbor sa pri prvom zobrazení načíta z Emacsu naraz – pri veľmi
+  veľkých knihách (stovky MB) to chvíľu trvá.
+- =[[id:...]]= odkazy sa vykreslia ako šípky; klik na ne preletí k cieľu.
+
+* Ovládanie v prehliadači
+Dva režimy: *Úpravy* a *Prezentácia* (prepína =P= alebo prvé tlačidlo lišty).
+
+| Akcia                         | Ovládanie                               |
+|-------------------------------+-----------------------------------------|
+| zoom / posun                  | koliesko / ťahanie pozadia              |
+| presun uzla (s podstromom)    | ťahanie uzla                            |
+| mierka / rotácia uzla         | Shift+koliesko / Alt+koliesko           |
+| šírka / výška uzla            | úchopy na vybranom uzle                 |
+| priblížiť uzol                | dvojklik                                |
+| upraviť text                  | Enter, E, dvojklik na priblížený uzol   |
+| nový podnadpis / súrodenec    | Tab / Shift+Enter                       |
+| nový uzol na mieste           | dvojklik na plátno / do priblíženého rámca |
+| zmazať uzol                   | Delete / Backspace                      |
+| nový odkaz                    | ťahanie úchopu ⊕ alebo Alt+ťahanie      |
+| zmeniť rodiča                 | Shift+ťahanie uzla na nového rodiča     |
+| menu šípky / kábla            | klik na šípku alebo kábel               |
+| režim úpravy / prezentácia    | P                                       |
+| ďalší / predchádzajúci krok   | → alebo medzerník / ←                   |
+| strana PDF ďalej / späť       | ↓ / ↑ (vybraný alebo aktuálny PDF uzol) |
+| PDF na celú obrazovku         | tlačidlo ⛶, zavrieť Esc                 |
+| prehľad                       | O, Esc, Home                            |
+| odkazy / káble zap-vyp        | L / C                                   |
+| sledovať Emacs / poznámky     | F / N                                   |
+
+Klik na uzol presunie kurzor v Emacse, pohyb kurzora v Emacse presunie
+kameru (ak je zapnuté /Sledovať Emacs/).
+
+Poradie prezentácie = poradie nadpisov v org súbore (bez =:hidden:=).
+Zmeníš ho presunom nadpisov v Emacse (napr. =M-↑= / =M-↓=).
+
+** Odkazy a šípky
+- Nový odkaz: ťahaj úchop ⊕ z vybraného uzla na iný uzol (alebo
+  Alt+ťahanie). Na koniec textu sa pridá =[[id:CIEĽ][Nadpis]]=.
+- Klik na šípku: /Prejsť na cieľ/, /Skryť šípku/ (=PZ_NOEDGE=),
+  /Odstrániť odkaz z textu/, štýl šípok (=PZ_EDGE_STYLE=).
+- Klik na kábel: /Skryť kábel/ (tag =:nocable:=).
+
+** Úprava textu (WYSIWYG)
+- otvoriť: Enter / E / dvojklik na priblížený uzol
+- uložiť: =Ctrl+Enter= alebo klik mimo uzla; zrušiť: =Esc=
+- lišta: tučné, kurzíva, podčiarknuté, prečiarknuté, kód, verbatim,
+  odkaz, zoznamy, checkboxy, citácia, vzorec, org blok, späť/znova
+- skratky: =Ctrl+B=, =Ctrl+I=, =Ctrl+U=, =Ctrl+Z=, =Shift+Enter= (zalomenie)
+
+Čo editor nepozná (src bloky, tabuľky, drawery, …), zobrazí ako sivý
+„org“ blok s pôvodným textom. Nezmenené časti sa zapíšu presne tak, ako
+boli. Ak sa text medzitým zmenil v Emacse, zápis sa odmietne (konflikt).
+
+* Statický export
+=M-x org-prezi-export= v org bufferi (server nemusí bežať). Spýta sa na
+priečinok – predvolene =<názov-súboru>-prezi/= vedľa org súboru – a vytvorí:
+
+#+begin_example
+moja-prezi/
+├── index.html    celá aplikácia + prezentácia v jednom súbore (~4 MB)
+└── media/        obrázky, videá, PDF a náhľady webových stránok
+#+end_example
+
+- =index.html= sa otvorí *dvojklikom* (=file://=), bez Emacsu a bez
+  servera. Priečinok môžeš poslať, skopírovať na USB alebo nahrať na
+  web (GitHub Pages a pod.) – vždy celý, aj s =media/=.
+- Export obsahuje iba režim prezentácie: navigácia, prehľad, poznámky,
+  odkazy a káble fungujú, úpravy nie.
+- Skopírujú sa súbory, na ktoré prezentácia odkazuje: médiové uzly,
+  obrázky v texte (relatívne, absolútne, =~=, =book:=), PDF a náhľady
+  webových stránok. Ak sa náhľady ešte robia, export na ne počká
+  (najviac 3 minúty).
+- PDF sa uloží dvakrát: =x.pdf= (zobrazenie na celú obrazovku) a
+  =x.pdf.js= (to isté v base64 pre náhľad v uzle – prehliadač z disku
+  inak PDF načítať nedovolí). Pri veľkých knihách to zaberie miesto.
+- YouTube a Vimeo potrebujú internet (prehrávajú sa z ich serverov).
+- Opakovaný export do toho istého priečinka prepíše =index.html= a
+  =media/= vytvorí nanovo.
+- Šablóna exportu je =web/dist-static/index.html= (=npm run build= ju
+  zostaví spolu s =web/dist=); cesta je v =org-prezi-static-template=.
+
+* Vlastné štýly a témy
+Všetok vzhľad je v [[file:web/src/style.css]]. Po každej zmene CSS treba
+web zostaviť a obnoviť stránku:
+
+#+begin_src sh
+cd web && npm run build    # potom v prehliadači Ctrl+Shift+R
+#+end_src
+
+** Premenné, z ktorých sa skladá vzhľad
+| Premenná         | Čo ovplyvňuje                          |
+|------------------+----------------------------------------|
+| =--bg=           | pozadie plátna                         |
+| =--dot=          | farba mriežky                          |
+| =--grid=         | rozostup mriežky (číslo, px)           |
+| =--dot-size=     | veľkosť pixelu mriežky (číslo, px)     |
+| =--dot-shape=    | =circle= / =square=                     |
+| =--card=         | pozadie uzla                           |
+| =--ink=          | farba textu                            |
+| =--muted=        | tlmený text, citácie                   |
+| =--accent=       | odkazy, šípky, výber                   |
+| =--cable=        | káble rodič → dieťa                    |
+| =--frame=        | farba rámcov                           |
+| =--font=         | písmo textu                            |
+| =--title-font=   | písmo nadpisov uzlov                   |
+| =--radius=       | zaoblenie rohov                        |
+| =--border=       | rámik uzla, napr. =2px solid #000=      |
+| =--shadow=       | tieň uzla                              |
+| =--code-bg=, =--pre-bg= | pozadie kódu                    |
+| =--rule=         | linky tabuliek, citácií                |
+| =--frame-bg=, =--frame-border= | výplň a rámik rámcov     |
+| =--highlight=    | pozadie tagu =:highlight:=              |
+
+** Nová téma
+Na koniec =style.css= pridaj blok a v org súbore ho zvoľ cez
+=#+PROPERTY: PZ_THEME moja=:
+
+#+begin_src css
+:root[data-theme="moja"] {
+  --bg: #fafafa; --dot: #dddddd; --card: #ffffff; --ink: #222222;
+  --accent: #d6336c; --radius: 6px; --border: 2px solid #222222;
+  --shadow: none; --grid: 30; --dot-size: 2; --dot-shape: square;
+}
+#+end_src
+
+** Vlastný štýl pre tag
+#+begin_src css
+.node.tag-warning { background: #ffe3e3; border: 3px solid #e03131; }
+#+end_src
+Potom v org: =* Pozor :warning:=.
+
+* Riešenie problémov
+- *Zmena v =org-prezi.el= sa neprejavila:* =M-x load-file= na
+  =elisp/org-prezi.el=, potom vypni a zapni =org-prezi-mode=.
+- *Zmena v CSS/JS sa neprejavila:* =npm run build= vo =web/= a v
+  prehliadači =Ctrl+Shift+R=.
+- *Overenie, čo Emacs posiela:* otvor http://127.0.0.1:8090/api/state –
+  nájdeš tam =settings= (nastavenia z hlavičky), =docTitle= a uzly.
+- *Pozadie je celé jednofarebné ako mriežka:* =PZ_DOT= je rovnako veľký
+  ako =PZ_GRID=; zmenši =PZ_DOT=.
+- *Odpojené od Emacsu:* Emacs musí bežať s =org-prezi-mode= zapnutým;
+  stránka sa pripojí sama znova.
+
+* Vývoj
+#+begin_src sh
+cd web && npm install
+npm run dev     # hot reload, API sa preposiela do Emacsu na :8090
+npm run build   # zostaví web/dist (servíruje Emacs) a web/dist-static (šablóna exportu)
+npm test        # testy prevodu org <-> editor
+#+end_src
+
+Súbory:
+- [[file:elisp/org-prezi.el]] – server, čítanie org, zápis zmien
+- [[file:web/src/main.ts]] – plátno, ovládanie, nastavenia, témy
+- [[file:web/src/style.css]] – vzhľad a témy
+- [[file:web/src/editor.ts]], [[file:web/src/org.ts]] – WYSIWYG editor
