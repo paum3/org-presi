@@ -350,8 +350,139 @@ ID links become in-presentation links; TITLES maps IDs to titles."
           (let ((beg (line-beginning-position)))
             (org-end-of-subtree t t)
             (delete-region beg (point)))))
+        ("link" (org-with-wide-buffer (org-prezi--add-link id (plist-get op :target))))
+        ("unlink"
+         (org-with-wide-buffer
+          (let ((target (plist-get op :target)))
+            (unless (stringp target) (error "Missing target"))
+            (unless (org-prezi--goto-id id) (error "Unknown node %s" id))
+            (pcase (plist-get op :how)
+              ("hide" (org-prezi--noedge-set target t))
+              ("remove" (org-prezi--remove-links target))
+              (_ (error "Unknown unlink mode"))))))
+        ("style"
+         (org-with-wide-buffer
+          (unless (org-prezi--goto-id id) (error "Unknown node %s" id))
+          (let ((style (plist-get op :style)))
+            (unless (member style '("arrow" "dashed" "curve" "line")) (error "Unknown style %s" style))
+            (org-entry-put nil "PZ_EDGE_STYLE" style))))
+        ("tag"
+         (org-with-wide-buffer
+          (unless (org-prezi--goto-id id) (error "Unknown node %s" id))
+          (let ((tag (plist-get op :tag)))
+            (unless (member tag '("nocable" "noedges" "hidden" "frame")) (error "Unknown tag %s" tag))
+            (org-toggle-tag tag (if (plist-get op :on) 'on 'off)))))
+        ("move" (org-with-wide-buffer (org-prezi--move-node id op)))
         ("goto" (org-prezi--show-heading id))
         (_ (error "Unknown operation %S" kind))))))
+
+(defun org-prezi--noedge-set (target hide)
+  "Add (HIDE non-nil) or remove TARGET in PZ_NOEDGE of the heading at point."
+  (let* ((ids (split-string (or (org-entry-get nil "PZ_NOEDGE") "")))
+         (ids (if hide (cl-adjoin target ids :test #'equal) (remove target ids))))
+    (if ids (org-entry-put nil "PZ_NOEDGE" (string-join ids " "))
+      (org-entry-delete nil "PZ_NOEDGE"))))
+
+(defun org-prezi--add-link (id target)
+  "Append a link to TARGET at the end of the text of node ID.
+When the link exists already but its edge is hidden, show it again."
+  (unless (stringp target) (error "Missing target"))
+  (unless (org-prezi--goto-id target) (error "Unknown node %s" target))
+  (let* ((tid (org-id-get-create))
+         (title (org-get-heading t t t t))
+         (link (format "[[id:%s][%s]]" tid (replace-regexp-in-string "[][]" "" title))))
+    (unless (org-prezi--goto-id id) (error "Unknown node %s" id))
+    (when (equal (org-entry-get nil "ID") tid) (error "Uzol nemôže odkazovať sám na seba"))
+    (let* ((bounds (org-prezi--body-bounds))
+           (beg (car bounds)) (end (cdr bounds))
+           (body (buffer-substring-no-properties beg end)))
+      (cond
+       ((string-match-p (regexp-quote (concat "[[id:" tid "]")) body)
+        (org-prezi--noedge-set tid nil))
+       ((org-prezi--media (string-trim body))
+        (error "Do mediálneho uzla (obrázok, video) sa odkaz pridať nedá"))
+       ((string-blank-p body)
+        (goto-char beg)
+        (unless (bolp) (insert "\n"))
+        (insert link "\n"))
+       (t
+        (goto-char beg)
+        (skip-chars-forward " \t\n" end)
+        (let ((indent (make-string (current-indentation) ?\s)))
+          (goto-char end)
+          (skip-chars-backward " \t\n" beg)
+          (insert "\n\n" indent link)))))))
+
+(defun org-prezi--remove-links (target)
+  "In the text of the heading at point, turn links to TARGET into plain text."
+  (let* ((bounds (org-prezi--body-bounds))
+         (end (copy-marker (cdr bounds)))
+         (re (concat "\\[\\[id:" (regexp-quote target) "\\]\\(?:\\[\\([^]]*\\)\\]\\)?\\]")))
+    (save-excursion
+     (goto-char (car bounds))
+     (while (re-search-forward re end t)
+      (if (and (save-excursion (goto-char (match-beginning 0)) (looking-back "^[ \t]*" (line-beginning-position)))
+               (looking-at-p "[ \t]*$"))
+          ;; A link alone on its line (as added by drawing): remove the line
+          ;; and the blank line that separated it.
+          (progn
+            (delete-region (line-beginning-position) (min (point-max) (1+ (line-end-position))))
+            (when (and (save-excursion (forward-line -1) (looking-at-p "[ \t]*$"))
+                       (or (eobp) (looking-at-p "[ \t]*$") (org-at-heading-p)))
+              (forward-line -1)
+              (delete-region (point) (min (point-max) (1+ (line-end-position))))))
+        ;; inside a sentence: keep the description as plain text
+        (replace-match (or (match-string 1) "") t t))))
+    (org-prezi--noedge-set target nil)
+    (set-marker end nil)))
+
+(defun org-prezi--move-node (id op)
+  "Move the subtree of node ID under `:parent' of OP (nil = top level).
+The new position, scale and rotation in OP are written to the moved heading."
+  (let ((parent (plist-get op :parent)))
+    (unless (org-prezi--goto-id id) (error "Unknown node %s" id))
+    (unless (equal (org-get-heading t t t t) (plist-get op :base))
+      (error "Konflikt: uzol bol medzitým zmenený v Emacse"))
+    (let* ((real-id (org-id-get-create))
+           (beg (line-beginning-position))
+           (end (save-excursion (org-end-of-subtree t t) (point)))
+           level tree)
+      (when (stringp parent)
+        (unless (org-prezi--goto-id parent) (error "Unknown node %s" parent))
+        (when (and (>= (point) beg) (< (point) end))
+          (error "Uzol nemožno presunúť do vlastného podstromu"))
+        ;; make the parent addressable after the cut
+        (setq parent (org-id-get-create))
+        (setq level (1+ (org-current-level))))
+      ;; Recompute: adding an ID above may have shifted the subtree.
+      (org-prezi--goto-id real-id)
+      (setq beg (line-beginning-position)
+            end (save-excursion (org-end-of-subtree t t) (point))
+            tree (buffer-substring beg end))
+      (unless (string-suffix-p "\n" tree) (setq tree (concat tree "\n")))
+      (delete-region beg end)
+      (if (stringp parent)
+          (progn (org-prezi--goto-id parent) (org-end-of-subtree t t))
+        (goto-char (point-max))
+        (setq level 1))
+      (unless (bolp) (insert "\n"))
+      (let ((at (point)))
+        (insert tree)
+        ;; shift heading levels of the inserted tree
+        (let ((delta (- level (with-temp-buffer (insert tree) (goto-char (point-min))
+                                             (org-mode) (org-current-level))))
+              (stop (copy-marker (+ at (length tree)))))
+          (goto-char at)
+          (unless (zerop delta)
+            (while (re-search-forward "^\\(\\*+\\) " stop t)
+              (replace-match (make-string (max 1 (+ (length (match-string 1)) delta)) ?*) t t nil 1)))
+          (set-marker stop nil))
+        (goto-char at)))
+    (pcase-dolist (`(,key . ,prop) '((:x . "PZ_X") (:y . "PZ_Y") (:scale . "PZ_SCALE") (:rot . "PZ_ROT")))
+      (let ((v (plist-get op key)))
+        (cond ((numberp v) (org-entry-put nil prop (org-prezi--fmt v)))
+              ((and (eq key :scale) (plist-member op :scale)) (org-entry-delete nil prop))
+              ((and (eq key :rot) (plist-member op :rot)) (org-entry-delete nil prop)))))))
 
 (defun org-prezi--create-node (id op)
   "Insert a new heading with ID described by OP.

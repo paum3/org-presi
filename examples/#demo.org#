@@ -99,7 +99,7 @@ Bloky, ktoré editor nepozná ako WYSIWYG, sa upravujú ako org text:
 
 ** Moja téma
 :PROPERTIES:
-:ID:       5004af6d-abbd-44d1-b5b1-5e0f0be94b59
+:ID:       e2034949-8ad8-4ae7-a70e-376637e31ae5
 :PZ_X:     3432
 :PZ_Y:     650
 :PZ_SCALE: 0.8
@@ -143,7 +143,7 @@ Uzol bez =ID= – dostane ho, až keď ho prvýkrát presuniete.
 
 ** V rámci
 :PROPERTIES:
-:ID:       b2cdabf0-c5b0-4ba7-bbc8-d63d7da8ed2d
+:ID:       b10fe2fc-ef0b-4fdd-8cdf-828878b18e5d
 :PZ_X:     0
 :PZ_Y:     270
 :END:
@@ -155,7 +155,7 @@ Uzol bez =ID= – dostane ho, až keď ho prvýkrát presuniete.
 V prezentácii sa preskočí, v režime úprav je viditeľný.
 * Záver
 :PROPERTIES:
-:ID:       eb932c96-b6e9-42b6-bf4e-363961c60368
+:ID:       28d4cf7f-e263-4e05-a653-2f6ce0140f51
 :PZ_X:     -1137.71
 :PZ_Y:     1902.69
 :PZ_SCALE: 4.2

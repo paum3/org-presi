@@ -214,7 +214,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
 }
 #status { left: 12px; }
 #status.error { color: #b3261e; }
-#help { right: 12px; }
+#help { right: 12px; max-width: calc(100vw - 280px); text-align: right; line-height: 1.5; }
 .mode-present #help { display: none; }
 
 /* ---------------------------------------------------------------- editing */
@@ -304,3 +304,59 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
 #toolbar .edit-only { display: contents; }
 .mode-present #toolbar .edit-only { display: none; }
 #toolbar button[data-action="delete"]:hover { background: #fbe3e1; color: #b3261e; }
+
+/* ---------------------------------------------------------------- links & re-parenting */
+
+#edges { pointer-events: none; }
+.edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.mode-present .edge-hit { pointer-events: none; }
+.edge:has(+ .edge-hit:hover) { stroke: #e0a400; opacity: 1; }
+#link-preview { stroke-width: 2.5px; vector-effect: non-scaling-stroke; stroke-dasharray: 6 4; }
+
+#link-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font: 700 19px/28px var(--font);
+  text-align: center;
+  cursor: crosshair;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+}
+#link-handle[hidden] { display: none; }
+.node.drop-target { outline: 4px dashed #2e9e5b; outline-offset: 6px; }
+
+#edgemenu {
+  position: fixed;
+  z-index: 12;
+  width: 260px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.2);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+}
+#edgemenu[hidden] { display: none; }
+#edgemenu h4 { margin: 4px 6px 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+#edgemenu .label { margin: 8px 6px 2px; font-size: 12px; color: var(--muted); }
+#edgemenu .row { display: flex; flex-wrap: wrap; gap: 2px; }
+#edgemenu button { border: 0; background: transparent; text-align: left; padding: 7px 8px; border-radius: 7px; font: inherit; cursor: pointer; color: var(--ink); }
+#edgemenu .row button { padding: 5px 7px; font-size: 13px; }
+#edgemenu button:hover { background: #f0ede6; }
+#edgemenu button.on { background: #e7effc; color: var(--accent); }
+#edgemenu button.danger { color: #b3261e; }

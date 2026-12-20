@@ -60,6 +60,26 @@ s označeným nadpisom (=Enter= presunie kurzor do textu). Umiestni sa tak,
 aby neprekrýval iné uzly, a pri oddialenom pohľade dostane =PZ_SCALE=,
 aby bol primerane veľký. Mazanie sa dá vrátiť v Emacse cez =undo=.
 
+* Odkazy a presun pod iného rodiča
+- *Nový odkaz:* vyber uzol a potiahni modrý úchyt ⊕ (pri pravom okraji)
+  na iný uzol, alebo ťahaj uzol so stlačeným =Alt=. Na koniec textu
+  zdrojového uzla sa pridá =[[id:CIEĽ][Nadpis cieľa]]= (cieľ dostane =ID=,
+  ak ho nemá). Ak odkaz už existuje, ale šípka je skrytá, znova sa zobrazí.
+  Do mediálneho uzla (obrázok, video) sa odkaz pridať nedá.
+- *Klik na šípku* otvorí menu:
+  - /Prejsť na cieľ/
+  - /Skryť šípku/: odkaz ostane v texte, cieľ sa pridá do =PZ_NOEDGE=
+  - /Odstrániť odkaz z textu/: odkaz na samostatnom riadku sa zmaže,
+    odkaz vo vete sa zmení na obyčajný text
+  - /Štýl šípok z uzla/: =PZ_EDGE_STYLE= (šípka, čiarkovaná, oblúk, čiara)
+- *Klik na kábel* (rodič → podnadpis): /Skryť kábel/ pridá tag =:nocable:=.
+- *Presun pod iného rodiča:* ťahaj uzol so stlačeným =Shift= a pusti ho
+  na nový rodičovský uzol (zvýrazní sa zeleno) alebo na prázdne plátno
+  (heading 1. úrovne). Celý podstrom sa v org súbore presunie na koniec
+  nového rodiča, úrovne headingov sa upravia a =PZ_X=, =PZ_Y=,
+  =PZ_SCALE=, =PZ_ROT= sa prepočítajú tak, aby uzol na plátne ostal tam,
+  kam si ho pustil. Bez =Shift= sa uzol iba posúva.
+
 * Úprava textu (WYSIWYG)
 Vyber uzol a stlač =Enter= (alebo tlačidlo /Upraviť/, prípadne dvojklik na
 už priblížený uzol). Nadpis aj telo sa upravujú priamo na plátne.
@@ -94,6 +114,9 @@ s textom, ktorý sa upravuje priamo. Nič sa tak nestratí.
 | nový podnadpis/súrodenec | Tab / Shift+Enter                 |
 | nový uzol na mieste      | dvojklik na plátno / do rámca     |
 | zmazať uzol              | Delete                            |
+| nový odkaz               | ťahanie úchytu ⊕ / Alt+ťahanie    |
+| zmeniť rodiča            | Shift+ťahanie uzla                |
+| menu šípky / kábla       | klik na šípku alebo kábel         |
 | režim úpravy/prezentácia | P                                 |
 | ďalší / predchádzajúci   | → medzerník / ←                   |
 | prehľad                  | O, Esc, Home                      |
@@ -123,6 +146,6 @@ npm test        # testy prevodu org <-> editor
   SVG vrstva s káblami a šípkami, sémantické približovanie.
 
 * Ďalšie etapy
-- kreslenie odkazov myšou, presun uzla pod iného rodiča (drag & drop)
+- zmena poradia súrodencov (poradie prezentácie) z prehliadača
 - statický export do jedného HTML
 - okno rečníka

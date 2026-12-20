@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>org-prezi</title>
-  <script type="module" crossorigin src="/assets/index-B8ShoJ0M.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-s9hJfASI.css">
+  <script type="module" crossorigin src="/assets/index-DEzPznJw.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-QjvHENEn.css">
 </head>
 <body class="mode-edit">
   <div id="viewport">
@@ -18,8 +18,10 @@
           </marker>
         </defs>
         <g id="edge-layer"></g>
+        <path id="link-preview" class="edge link" marker-end="url(#arrow)" style="display:none" />
       </svg>
     </div>
+    <div id="link-handle" hidden title="Ťahaním na iný uzol vytvoríte odkaz">+</div>
   </div>
 
   <nav id="toolbar">
@@ -72,12 +74,14 @@
     <button type="button" data-unlink>Odstrániť</button>
   </form>
 
+  <div id="edgemenu" hidden></div>
+
   <aside id="notes" hidden></aside>
   <div id="status"></div>
   <div id="help">
-    Koliesko: zoom · ťahanie: posun / presun uzla · Shift+koliesko na uzle: veľkosť ·
-    Alt+koliesko: rotácia · dvojklik: priblížiť / upraviť · dvojklik na plátno: nový uzol ·
-    Tab: podnadpis · Shift+Enter: súrodenec · Delete: zmazať
+    koliesko: zoom · ťahanie: posun / presun · Shift+ťahanie: zmeniť rodiča · Alt+ťahanie alebo ⊕: odkaz ·
+    Shift/Alt+koliesko: veľkosť/rotácia · dvojklik: priblížiť/upraviť · dvojklik na plátno: nový uzol ·
+    Tab: podnadpis · Shift+Enter: súrodenec · Delete: zmazať · klik na šípku: menu
   </div>
 
 </body>

@@ -52,6 +52,15 @@ export class Camera implements View {
     return { x: this.x + dx * c - dy * s, y: this.y + dx * s + dy * c };
   }
 
+  /** World point -> viewport pixel coordinates. */
+  worldToScreen(wx: number, wy: number) {
+    const dx = wx - this.x;
+    const dy = wy - this.y;
+    const c = Math.cos(rad(-this.r));
+    const s = Math.sin(rad(-this.r));
+    return { x: this.W / 2 + this.k * (dx * c - dy * s), y: this.H / 2 + this.k * (dx * s + dy * c) };
+  }
+
   /** Vector in screen pixels -> vector in world units. */
   screenDelta(dsx: number, dsy: number) {
     const c = Math.cos(rad(this.r));

@@ -220,9 +220,26 @@ function updateLOD() {
     } else if (px < 14) cls += ' tiny';
     else if (px < 200) cls += ' far';
     if (mode === 'edit' && id === selected) cls += ' selected';
+    if (id === dropTarget) cls += ' drop-target';
     if (mode === 'present' && path[step] === id) cls += ' current';
     if (el.className !== cls) el.className = cls;
   }
+  placeLinkHandle();
+}
+
+/** The link handle lives in screen space so it keeps its size at any zoom. */
+const linkHandle = $('#link-handle');
+function placeLinkHandle() {
+  const id = selected;
+  const xf = id ? worldXf.get(id) : undefined;
+  const el = id ? els.get(id) : undefined;
+  const show = mode === 'edit' && !!xf && !!el && !editing && !el.classList.contains('tiny') && !drag?.linkFrom;
+  linkHandle.hidden = !show;
+  if (!show) return;
+  const h = halfSize(id!);
+  const r = (xf!.r * Math.PI) / 180;
+  const p = cam.worldToScreen(xf!.x + h.w * Math.cos(r), xf!.y + h.w * Math.sin(r));
+  linkHandle.style.transform = `translate(${p.x + 16}px, ${p.y}px) translate(-50%, -50%)`;
 }
 
 // ---------------------------------------------------------------- edges
@@ -276,9 +293,12 @@ function edgePath(from: string, to: string, style: string, kind: 'cable' | 'link
     }
   }
   const arrow = kind === 'link' && style !== 'line' && style !== 'curve';
-  return `<path class="edge ${kind} style-${esc(style)}" d="${d}" style="stroke-width:${width}px"${
-    arrow ? ' marker-end="url(#arrow)"' : ''
-  }/>`;
+  return (
+    `<path class="edge ${kind} style-${esc(style)}" d="${d}" style="stroke-width:${width}px"${
+      arrow ? ' marker-end="url(#arrow)"' : ''
+    }/>` +
+    `<path class="edge-hit" d="${d}" data-kind="${kind}" data-from="${esc(from)}" data-to="${esc(to)}"/>`
+  );
 }
 
 /** A child placed inside its parent's box (e.g. in a frame) needs no cable. */
@@ -503,6 +523,35 @@ interface Drag {
   nodeId: string | null;
   start: Xf | null; // world transform of the dragged node at start
   onTitle: boolean;
+  /** Clicked edge (opens the edge menu on click). */
+  edge: { kind: string; from: string; to: string } | null;
+  /** Source node while drawing a new link. */
+  linkFrom: string | null;
+  /** Shift-drag: new parent under the pointer (null = top level, undefined = plain move). */
+  reparent?: string | null;
+}
+let dropTarget: string | null = null;
+const linkPreview = document.getElementById('link-preview') as unknown as SVGPathElement;
+
+function descendants(id: string, acc = new Set<string>()) {
+  acc.add(id);
+  for (const n of nodes.values()) if (n.parent === id && !acc.has(n.id)) descendants(n.id, acc);
+  return acc;
+}
+
+/** Topmost node under a screen point, skipping `exclude`. */
+function nodeAt(x: number, y: number, exclude: Set<string>) {
+  for (const el of document.elementsFromPoint(x, y)) {
+    const n = el.closest<HTMLElement>('.node');
+    if (n && !exclude.has(n.dataset.id!)) return n.dataset.id!;
+  }
+  return null;
+}
+
+function setDropTarget(id: string | null) {
+  if (dropTarget === id) return;
+  dropTarget = id;
+  updateLOD();
 }
 let drag: Drag | null = null;
 let lastClick: { id: string; t: number } | null = null;
@@ -515,9 +564,19 @@ viewport.addEventListener('pointerdown', (e) => {
   const target = e.target as Element;
   if (editing && !target.closest('.node.editing')) saveEdit();
   if (interactive(target)) return;
+  closeEdgeMenu();
   const nodeEl = target.closest<HTMLElement>('.node');
-  const nodeId = mode === 'edit' && nodeEl ? nodeEl.dataset.id! : null;
+  const hit = target.closest<SVGPathElement>('.edge-hit');
+  const linkFrom =
+    mode === 'edit' && target.closest('#link-handle') && selected
+      ? selected
+      : mode === 'edit' && nodeEl && e.altKey
+        ? nodeEl.dataset.id!
+        : null;
+  const nodeId = mode === 'edit' && nodeEl && !linkFrom ? nodeEl.dataset.id! : null;
   drag = {
+    edge: hit ? { kind: hit.dataset.kind!, from: hit.dataset.from!, to: hit.dataset.to! } : null,
+    linkFrom,
     pointer: e.pointerId,
     sx: e.clientX,
     sy: e.clientY,
@@ -535,7 +594,27 @@ viewport.addEventListener('pointermove', (e) => {
   const dy = e.clientY - drag.sy;
   if (!drag.moved && Math.hypot(dx, dy) < 4) return;
   drag.moved = true;
+  if (drag.linkFrom) {
+    // Rubber band from the source node to the pointer.
+    const a = worldXf.get(drag.linkFrom)!;
+    const p = cam.screenToWorld(e.clientX, e.clientY);
+    linkPreview.setAttribute('d', `M${a.x},${a.y} L${p.x},${p.y}`);
+    linkPreview.style.display = '';
+    linkHandle.hidden = true;
+    setDropTarget(nodeAt(e.clientX, e.clientY, new Set([drag.linkFrom])));
+    return;
+  }
   if (drag.start && drag.nodeId) {
+    if (e.shiftKey) {
+      const target = nodeAt(e.clientX, e.clientY, descendants(drag.nodeId));
+      drag.reparent = target;
+      setDropTarget(target);
+      setStatus(target ? `Pustite: presunúť pod „${nodes.get(target)?.title}“` : 'Pustite: presunúť na najvyššiu úroveň');
+    } else if (drag.reparent !== undefined) {
+      drag.reparent = undefined;
+      setDropTarget(null);
+      setStatus('Presun bez zmeny rodiča (Shift: zmeniť rodiča)');
+    }
     // Move the node (and with it its whole subtree) in world space.
     const n = nodes.get(drag.nodeId)!;
     const d = cam.screenDelta(dx, dy);
@@ -554,9 +633,25 @@ viewport.addEventListener('pointerup', (e) => {
   const d = drag;
   drag = null;
   viewport.classList.remove('dragging');
+  const target = dropTarget;
+  setDropTarget(null);
+  if (d.linkFrom) {
+    linkPreview.style.display = 'none';
+    placeLinkHandle();
+    if (d.moved && target) addLink(d.linkFrom, target);
+    return;
+  }
   if (d.moved) {
     // Write to Org only once the mouse is released.
-    if (d.start && d.nodeId) commitTransform(d.nodeId, ['x', 'y']);
+    if (d.start && d.nodeId) {
+      const n = nodes.get(d.nodeId);
+      if (n && d.reparent !== undefined && d.reparent !== n.parent) moveNode(n.id, d.reparent);
+      else commitTransform(d.nodeId, ['x', 'y']);
+    }
+    return;
+  }
+  if (d.edge && mode === 'edit') {
+    openEdgeMenu(d.edge, e.clientX, e.clientY);
     return;
   }
   // A click.
@@ -743,6 +838,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if ((e.target as Element).closest('input, textarea, [contenteditable]')) return;
+  if (!edgeMenu.hidden && e.key === 'Escape') return closeEdgeMenu();
   if (mode === 'edit' && e.key === 'Tab' && !e.shiftKey) {
     e.preventDefault();
     return action('child');
@@ -911,6 +1007,99 @@ async function deleteSelected() {
   }
 }
 
+// ---------------------------------------------------------------- links & re-parenting
+
+async function addLink(from: string, to: string) {
+  const src = nodes.get(from);
+  const dst = nodes.get(to);
+  if (!src || !dst) return;
+  if (src.media) return setStatus('Do mediálneho uzla (obrázok, video) sa odkaz pridať nedá', true);
+  const existing = src.links.includes(to);
+  if (existing && !src.noedge.includes(to)) return setStatus('Tento odkaz už existuje');
+  if (await sendOp({ op: 'link', id: from, target: to, seq: ++seq })) {
+    setStatus(existing ? `Šípka na „${dst.title}“ je znova viditeľná` : `Odkaz „${src.title}“ → „${dst.title}“ pridaný do textu`);
+  }
+}
+
+/** Move a subtree under a new parent, keeping it where it is on the canvas. */
+async function moveNode(id: string, parent: string | null) {
+  const n = nodes.get(id)!;
+  const w = worldXf.get(id)!;
+  const p = (parent && worldXf.get(parent)) || { x: 0, y: 0, s: 1, r: 0 };
+  const local = toLocal(p, w.x, w.y);
+  const sc = w.s / p.s;
+  const rot = w.r - p.r;
+  const mine = ++seq;
+  const o = overrides.get(id);
+  if (o) o.seq = mine;
+  const ok = await sendOp({
+    op: 'move', id, parent, base: n.title, seq: mine,
+    x: round(local.x), y: round(local.y),
+    scale: Math.abs(sc - 1) < 0.005 ? null : Number(sc.toPrecision(3)),
+    rot: Math.abs(rot) < 0.05 ? null : round(rot),
+  });
+  if (ok) {
+    setStatus(parent ? `„${n.title}“ presunutý pod „${nodes.get(parent)?.title}“` : `„${n.title}“ je teraz na najvyššej úrovni`);
+  } else if (overrides.get(id) === o) {
+    overrides.delete(id);
+    layout();
+  }
+}
+
+const edgeMenu = $('#edgemenu');
+
+function closeEdgeMenu() {
+  edgeMenu.hidden = true;
+}
+
+function openEdgeMenu(edge: { kind: string; from: string; to: string }, x: number, y: number) {
+  const a = nodes.get(edge.from);
+  const b = nodes.get(edge.to);
+  if (!a || !b) return;
+  const style = a.edgeStyle ?? 'arrow';
+  const styles: [string, string][] = [['arrow', '→ šípka'], ['dashed', '⇢ čiarkovaná'], ['curve', '⌒ oblúk'], ['line', '— čiara']];
+  edgeMenu.innerHTML =
+    edge.kind === 'link'
+      ? `<h4>${esc(a.title)} → ${esc(b.title)}</h4>
+         <button data-do="goto">Prejsť na cieľ</button>
+         <button data-do="hide" title="Odkaz ostane v texte, šípka sa skryje (PZ_NOEDGE)">Skryť šípku</button>
+         <button data-do="remove" class="danger" title="Odkaz sa zmení na obyčajný text">Odstrániť odkaz z textu</button>
+         <div class="label">Štýl šípok z „${esc(a.title)}“</div>
+         <div class="row">${styles
+           .map(([k, l]) => `<button data-do="style" data-style="${k}" class="${k === style ? 'on' : ''}">${l}</button>`)
+           .join('')}</div>`
+      : `<h4>Kábel: ${esc(a.title)} → ${esc(b.title)}</h4>
+         <button data-do="goto">Prejsť na podnadpis</button>
+         <button data-do="nocable" title="Pridá tag :nocable:">Skryť kábel</button>`;
+  edgeMenu.style.left = `${Math.min(x, window.innerWidth - 280)}px`;
+  edgeMenu.style.top = `${Math.min(y, window.innerHeight - 220)}px`;
+  edgeMenu.hidden = false;
+  edgeMenu.onclick = async (ev) => {
+    const btn = (ev.target as Element).closest<HTMLElement>('button[data-do]');
+    if (!btn) return;
+    closeEdgeMenu();
+    switch (btn.dataset.do) {
+      case 'goto':
+        selected = edge.to;
+        focusNode(edge.to);
+        updateChrome();
+        break;
+      case 'hide':
+      case 'remove':
+        if (await sendOp({ op: 'unlink', id: edge.from, target: edge.to, how: btn.dataset.do, seq: ++seq }))
+          setStatus(btn.dataset.do === 'hide' ? 'Šípka skrytá (PZ_NOEDGE)' : 'Odkaz odstránený z textu');
+        break;
+      case 'style':
+        await sendOp({ op: 'style', id: edge.from, style: btn.dataset.style, seq: ++seq });
+        break;
+      case 'nocable':
+        if (await sendOp({ op: 'tag', id: edge.to, tag: 'nocable', on: true, seq: ++seq }))
+          setStatus('Kábel skrytý (tag :nocable:)');
+        break;
+    }
+  };
+}
+
 // ---------------------------------------------------------------- WYSIWYG editing
 
 const formatBar = $('#format');
@@ -972,9 +1161,16 @@ function cancelEdit() {
   setStatus('Úprava zrušená');
 }
 
-async function saveEdit() {
+let savePromise: Promise<void> = Promise.resolve();
+/** Save the open editor; concurrent callers wait for the same save. */
+function saveEdit(): Promise<void> {
+  if (editing && !editing.saving) savePromise = doSave();
+  return savePromise;
+}
+
+async function doSave() {
   const e = editing;
-  if (!e || e.saving) return;
+  if (!e) return;
   const title = (e.titleEl.textContent ?? '').replace(/\s+/g, ' ').trim();
   const bodyChanged = e.ed.dirty();
   const titleChanged = title !== e.baseTitle && title !== '';
