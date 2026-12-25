@@ -349,8 +349,11 @@ ID links become in-presentation links; TITLES maps IDs to titles."
            (let ((org-presi--rendering t))
              (org-export-string-as
               text 'html t
+              ;; LaTeX stays as written: the browser renders it with KaTeX.
+              ;; Without this the user's `org-html-with-latex' applies,
+              ;; which may make Org render images of every formula.
               '(:with-toc nil :section-numbers nil :with-broken-links mark
-                :html-with-latex verbatim :with-sub-superscript {})))
+                :with-latex verbatim :with-sub-superscript {})))
            t t))
       (error (format "<pre class=\"pz-error\">%s\n\n%s</pre>"
                      (org-html-encode-plain-text (error-message-string err))
@@ -364,20 +367,22 @@ presentation; relative links to media are then served from there."
     (let ((key (concat body "\0" (mapconcat #'identity (org-presi--links body) ",")
                        "\0" (or base ""))))
       (or (gethash key org-presi--html-cache)
-          (puthash key
-                   (let ((html (org-presi--export body titles)))
-                     (if (not base) html
-                       (replace-regexp-in-string
-                        "\\(src\\|href\\)=\"\\([^\"#:/][^\":]*\\)\""
-                        (lambda (m)
-                          (let ((path (match-string 2 m)))
-                            (if (org-presi--media-file-p path)
-                                (format "%s=\"%s\"" (match-string 1 m)
-                                        (concat "/file/" (url-hexify-string
-                                                          (expand-file-name (url-unhex-string path) base))))
-                              m)))
-                        html t t)))
-                   org-presi--html-cache)))))
+          (let ((html (org-presi--export body titles)))
+            (unless (not base)
+              (setq html
+                    (replace-regexp-in-string
+                     "\\(src\\|href\\)=\"\\([^\"#:/][^\":]*\\)\""
+                     (lambda (m)
+                       (let ((path (match-string 2 m)))
+                         (if (org-presi--media-file-p path)
+                             (format "%s=\"%s\"" (match-string 1 m)
+                                     (concat "/file/" (url-hexify-string
+                                                       (expand-file-name (url-unhex-string path) base))))
+                           m)))
+                     html t t)))
+            ;; A failed export is not cached, so it is retried next time.
+            (if (string-prefix-p "<pre class=\"pz-error\">" html) html
+              (puthash key html org-presi--html-cache)))))))
 
 ;;;; Embedded content (a node showing a heading of another file)
 
@@ -1538,6 +1543,7 @@ Interactively, a prefix argument goes backward."
                    (not (eq org-presi--buffer (current-buffer))))
           (with-current-buffer org-presi--buffer (org-presi-mode -1)))
         (setq org-presi--buffer (current-buffer))
+        (clrhash org-presi--html-cache)
         (add-hook 'after-change-functions #'org-presi--schedule-broadcast nil t)
         (add-hook 'post-command-hook #'org-presi--post-command nil t)
         (add-hook 'kill-buffer-hook #'org-presi--kill-buffer nil t)
