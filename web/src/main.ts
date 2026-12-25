@@ -233,6 +233,9 @@ function renderNode(n: PNode) {
   for (const img of body.querySelectorAll('img')) {
     if (!img.complete) img.addEventListener('load', () => fitFont(n.id), { once: true });
   }
+  for (const video of body.querySelectorAll('video')) {
+    if (video.readyState < 1) video.addEventListener('loadedmetadata', () => fitFont(n.id), { once: true });
+  }
 }
 
 /** Node types whose text grows to fill a box with a fixed size. */
@@ -245,6 +248,8 @@ const FIT_TYPES = new Set(['text', 'embed']);
  * (17px in a 360px node) is about width / 21.
  */
 const MIN_FONT_RATIO = 30;
+/** Absolute minimum font of a fitted node (px); below it the node grows. */
+const MIN_FONT_PX = 3;
 /** An image in a fitted node is never squeezed below this height (px). */
 const MIN_IMG_H = 40;
 
@@ -260,7 +265,7 @@ function fitFont(id: string) {
   const n = nodes.get(id);
   const el = els.get(id);
   if (!n || !el || editing?.id === id) return; // the editor keeps its size
-  const imgs = [...el.querySelectorAll<HTMLImageElement>('.body img')];
+  const imgs = [...el.querySelectorAll<HTMLElement>('.body img, .body video')];
   for (const img of imgs) {
     img.style.maxHeight = '';
     img.style.objectFit = '';
@@ -284,9 +289,8 @@ function fitFont(id: string) {
   let lo = Math.max(6, w / MIN_FONT_RATIO);
   let hi = Math.max(lo, h);
   if (!fits(lo)) {
-    // Too much content even for the smallest legible font: keep that font
-    // and give the pictures whatever height the text leaves free.
-    hi = lo;
+    // Too much content for the smallest legible font: give the pictures
+    // whatever height the text leaves free at that font.
     if (imgs.length) {
       for (const img of imgs) img.style.display = 'none';
       const free = h - el.offsetHeight;
@@ -294,6 +298,18 @@ function fitFont(id: string) {
         img.style.display = '';
         img.style.maxHeight = `${Math.max(MIN_IMG_H, free / imgs.length)}px`;
         img.style.objectFit = 'contain';
+      }
+    }
+    // The box (PZ_W × PZ_H) wins: if it still does not fit, the font goes
+    // below the legibility limit rather than the node growing taller –
+    // otherwise widening a node would make it taller too.
+    if (!fits(lo)) {
+      hi = lo;
+      lo = MIN_FONT_PX;
+      for (let i = 0; i < 14; i++) {
+        const mid = (lo + hi) / 2;
+        if (fits(mid)) lo = mid;
+        else hi = mid;
       }
     }
   } else {
@@ -515,11 +531,54 @@ function placeLinkHandle() {
   const show = mode === 'edit' && !!xf && !!el && !editing && !el.classList.contains('tiny') && !drag?.linkFrom;
   linkHandle.hidden = !show;
   placeResizeHandles(show ? id : null);
+  placeMediaHandle();
   if (!show) return;
   const h = halfSize(id!);
   const r = (xf!.r * Math.PI) / 180;
   const p = cam.worldToScreen(xf!.x + h.w * Math.cos(r), xf!.y + h.w * Math.sin(r));
   linkHandle.style.transform = `translate(${p.x + 26}px, ${p.y}px) translate(-50%, -50%)`;
+}
+
+/**
+ * Pictures and videos alone in their paragraph (data-pz-media, numbered by
+ * Emacs) get a corner handle in edit mode; their width goes to #+ATTR_HTML.
+ */
+const mediaHandle = $('#media-handle');
+let mediaHover: { id: string; el: HTMLElement } | null = null;
+
+function setMediaHover(h: { id: string; el: HTMLElement } | null) {
+  if (mediaHover?.el !== h?.el) {
+    mediaHover?.el.classList.remove('media-hover');
+    h?.el.classList.add('media-hover');
+  }
+  mediaHover = h;
+  placeMediaHandle();
+}
+
+function placeMediaHandle() {
+  const h = mediaHover;
+  const show = !!h && mode === 'edit' && !editing && h.el.isConnected && !drag?.linkFrom;
+  mediaHandle.hidden = !show;
+  if (!show) return;
+  const r = h!.el.getBoundingClientRect();
+  const v = viewport.getBoundingClientRect();
+  mediaHandle.style.transform = `translate(${r.right - v.left}px, ${r.bottom - v.top}px) translate(-50%, -50%)`;
+}
+
+/** Write the width of a picture or video set with its handle to Org. */
+async function commitMediaSize(id: string, el: HTMLElement, index: number, width: number) {
+  const ok = await sendOp({ op: 'media-size', id, index, width: Math.round(width), seq: ++seq });
+  if (ok) {
+    setStatus(`Picture width ${Math.round(width)} px saved (#+ATTR_HTML)`);
+    return;
+  }
+  const n = nodes.get(id);
+  const nodeEl = els.get(id);
+  if (n && nodeEl) {
+    nodeEl.dataset.key = '';
+    renderNode(n);
+  }
+  el.style.width = '';
 }
 
 /** Handles on the right edge, bottom edge and bottom-right corner. */
@@ -944,6 +1003,8 @@ interface Drag {
   linkFrom: string | null;
   /** Shift-drag: new parent under the pointer (null = top level, undefined = plain move). */
   reparent?: string | null;
+  /** Dragging the corner handle of picture/video `index` in node `id`. */
+  media?: { id: string; el: HTMLElement; index: number; w0: number; h0: number; max: number };
   /** Dragging a resize handle of node `id`; w0/h0 is the size at the start. */
   resize?: { id: string; dir: string; w0: number; h0: number };
 }
@@ -985,6 +1046,31 @@ viewport.addEventListener('pointerdown', (e) => {
   if (editing && !target.closest('.node.editing')) saveEdit();
   if (interactive(target)) return;
   closeEdgeMenu();
+  if (target.closest('#media-handle') && mediaHover && mode === 'edit') {
+    const { id, el } = mediaHover;
+    const body = el.closest<HTMLElement>('.body');
+    drag = {
+      edge: null,
+      linkFrom: null,
+      pointer: e.pointerId,
+      sx: e.clientX,
+      sy: e.clientY,
+      moved: false,
+      nodeId: null,
+      start: null,
+      onTitle: false,
+      media: {
+        id,
+        el,
+        index: Number(el.dataset.pzMedia),
+        w0: el.offsetWidth,
+        h0: el.offsetHeight,
+        max: body?.clientWidth || Infinity,
+      },
+    };
+    viewport.setPointerCapture(e.pointerId);
+    return;
+  }
   const handle = target.closest<HTMLElement>('.rz-handle');
   const handleEl = handle && selected ? els.get(selected) : undefined;
   if (handle && handleEl && mode === 'edit') {
@@ -1027,12 +1113,38 @@ viewport.addEventListener('pointerdown', (e) => {
 });
 
 viewport.addEventListener('pointermove', (e) => {
-  if (!drag || e.pointerId !== drag.pointer) return;
+  if (!drag) {
+    const t = e.target as Element;
+    if (t.closest('#media-handle')) return;
+    const m = mode === 'edit' && !editing ? t.closest<HTMLElement>('.node .body [data-pz-media]') : null;
+    const id = m?.closest<HTMLElement>('.node')?.dataset.id;
+    setMediaHover(m && id ? { id, el: m } : null);
+    return;
+  }
+  if (e.pointerId !== drag.pointer) return;
   const dx = e.clientX - drag.sx;
   const dy = e.clientY - drag.sy;
   if (!drag.moved && Math.hypot(dx, dy) < 4) return;
   drag.moved = true;
   draggedSinceDown = true;
+  if (drag.media) {
+    // The corner follows the pointer; the aspect ratio stays.
+    const { id, el, w0, h0, max } = drag.media;
+    const xf = worldXf.get(id);
+    if (!xf) return;
+    const d = cam.screenDelta(dx, dy);
+    const r = (xf.r * Math.PI) / 180;
+    const lx = (d.x * Math.cos(r) + d.y * Math.sin(r)) / xf.s;
+    const ly = (-d.x * Math.sin(r) + d.y * Math.cos(r)) / xf.s;
+    const grow = h0 > 0 ? Math.max(lx, (ly * w0) / h0) : lx;
+    const w = Math.round(Math.min(max, Math.max(24, w0 + grow)));
+    el.style.width = `${w}px`;
+    fitFont(id);
+    setStatus(`Picture width: ${w} px`);
+    viewport.classList.add('dragging');
+    placeMediaHandle();
+    return;
+  }
   if (drag.resize) {
     // Grow symmetrically around the centre, so the node keeps its position
     // (and its children theirs); the dragged edge follows the pointer.
@@ -1100,6 +1212,13 @@ viewport.addEventListener('pointerup', (e) => {
   viewport.classList.remove('dragging');
   const target = dropTarget;
   setDropTarget(null);
+  if (d.media) {
+    const { id, el, index, w0 } = d.media;
+    const w = parseFloat(el.style.width);
+    if (d.moved && w && Math.round(w) !== Math.round(w0)) commitMediaSize(id, el, index, w);
+    placeMediaHandle();
+    return;
+  }
   if (d.resize) {
     if (d.moved) {
       const keys: ('w' | 'h')[] = [];
@@ -1169,6 +1288,9 @@ viewport.addEventListener('pointerup', (e) => {
 
 viewport.addEventListener('pointercancel', () => {
   drag = null;
+});
+viewport.addEventListener('pointerleave', () => {
+  if (!drag) setMediaHover(null);
 });
 
 

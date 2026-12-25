@@ -325,6 +325,99 @@ Uses its own profile, so it works while your normal Firefox is open."
       (setq start (match-end 0)))
     (nreverse ids)))
 
+;;;; Pictures and videos inside the text
+
+(defconst org-presi--video-re "\\.\\(?:mp4\\|m4v\\|webm\\|ogv\\|mov\\)\\'"
+  "Paths of videos shown in the text like pictures.")
+
+(defvar org-presi--media-index nil
+  "Number of the last resizable picture or video in the text being exported.")
+
+(defun org-presi--inline-media-rules ()
+  "`org-html-inline-image-rules' extended with videos."
+  (mapcar (lambda (rule)
+            (if (member (car rule) '("file" "http" "https"))
+                (cons (car rule) (concat "\\(?:" (cdr rule) "\\)\\|" org-presi--video-re))
+              rule))
+          (or org-html-inline-image-rules
+              '(("file" . "\\.png\\'") ("http" . "\\.png\\'") ("https" . "\\.png\\'")))))
+
+(defun org-presi--resizable-media-p (link rules)
+  "Non-nil if LINK is a picture or video alone in its paragraph.
+Its width is then set with #+ATTR_HTML on that paragraph.  RULES are
+the inline media rules (see `org-presi--inline-media-rules')."
+  (and (null (org-element-contents link))
+       (org-export-inline-image-p link rules)
+       (let ((par (org-element-parent link)))
+         (and (eq (org-element-type par) 'paragraph)
+              (cl-every (lambda (c) (or (eq c link) (and (stringp c) (string-blank-p c))))
+                        (org-element-contents par))))))
+
+(defun org-presi--html-link (link desc info)
+  "Like `org-html-link', but videos become <video> elements.
+Pictures and videos alone in their paragraph are numbered in
+data-pz-media, so the browser can resize them (see the \"media-size\" op)."
+  (let ((html (org-html-link link desc info))
+        (path (or (org-element-property :path link) "")))
+    (when (and (string-prefix-p "<img" html)
+               (let ((case-fold-search t)) (string-match-p org-presi--video-re path)))
+      (setq html (concat "<video controls preload=\"metadata\" playsinline"
+                         (replace-regexp-in-string "[ \t]*/?>\\'" "></video>" (substring html 4)))))
+    (if (and org-presi--media-index
+             (org-presi--resizable-media-p link (plist-get info :html-inline-image-rules)))
+        (let ((i (cl-incf org-presi--media-index)))
+          (if (string-match "\\`<\\(img\\|video\\)" html)
+              (replace-match (format "<\\1 data-pz-media=\"%d\"" i) t nil html)
+            html))
+      html)))
+
+(defvar org-presi--html-backend
+  (org-export-create-backend :parent 'html :transcoders '((link . org-presi--html-link)))
+  "HTML export with videos in the text and resizable pictures.")
+
+(defun org-presi--set-media-width (index width)
+  "Set the width of picture or video INDEX in the text of the heading at point.
+INDEX counts the pictures and videos alone in their paragraph, as numbered
+by `org-presi--html-link'.  WIDTH is in pixels; it goes to #+ATTR_HTML."
+  (unless (and (natnump index) (numberp width) (> width 0))
+    (error "Invalid picture size"))
+  (let* ((bounds (org-presi--body-bounds))
+         (rules (org-presi--inline-media-rules))
+         (width (number-to-string (round width)))
+         (pos (save-restriction
+                (narrow-to-region (car bounds) (cdr bounds))
+                (let ((links (org-element-map (org-element-parse-buffer) 'link
+                               (lambda (l) (and (org-presi--resizable-media-p l rules) l)))))
+                  (when-let* ((link (nth index links)))
+                    (org-element-property :begin link))))))
+    (unless pos (error "Conflict: the picture was changed in Emacs in the meantime"))
+    (save-excursion
+      ;; The link is alone on the first line of its paragraph; the
+      ;; affiliated keywords (#+CAPTION, #+ATTR_HTML…) are the lines above.
+      (goto-char pos)
+      (beginning-of-line)
+      (let ((first (point))
+            (case-fold-search t)
+            attr)
+        (while (and (not (bobp))
+                    (save-excursion
+                      (forward-line -1)
+                      (looking-at-p "^[ \t]*#\\+[a-z_]+\\(?:\\[[^]\n]*\\]\\)?:")))
+          (forward-line -1)
+          (when (and (not attr) (looking-at "^[ \t]*#\\+attr_html:.*$"))
+            (setq attr (cons (match-beginning 0) (match-end 0)))))
+        (if attr
+            (let ((line (buffer-substring (car attr) (cdr attr))))
+              (setq line
+                    (if (string-match ":width\\(?:[ \t]+[^ \t:]\\S-*\\)?" line)
+                        (replace-match (concat ":width " width) t t line)
+                      (concat (string-trim-right line) " :width " width)))
+              (goto-char (car attr))
+              (delete-region (car attr) (cdr attr))
+              (insert line))
+          (goto-char first)
+          (insert (make-string (current-indentation) ?\s) "#+ATTR_HTML: :width " width "\n"))))))
+
 (defun org-presi--export (body titles)
   "Export Org BODY to an HTML fragment.
 ID links become in-presentation links; TITLES maps IDs to titles."
@@ -346,14 +439,17 @@ ID links become in-presentation links; TITLES maps IDs to titles."
            (lambda (m)
              (format "%s=\"%s\"" (match-string 1 m)
                      (org-presi--file-url (url-unhex-string (match-string 2 m)))))
-           (let ((org-presi--rendering t))
+           (let ((org-presi--rendering t)
+                 (org-presi--media-index -1))
              (org-export-string-as
-              text 'html t
+              text org-presi--html-backend t
               ;; LaTeX stays as written: the browser renders it with KaTeX.
               ;; Without this the user's `org-html-with-latex' applies,
               ;; which may make Org render images of every formula.
-              '(:with-toc nil :section-numbers nil :with-broken-links mark
-                :with-latex verbatim :with-sub-superscript {})))
+              `(:with-toc nil :section-numbers nil :with-broken-links mark
+                :with-latex verbatim :with-sub-superscript {}
+                ;; videos are inlined like images (see `org-presi--html-link')
+                :html-inline-image-rules ,(org-presi--inline-media-rules))))
            t t))
       (error (format "<pre class=\"pz-error\">%s\n\n%s</pre>"
                      (org-html-encode-plain-text (error-message-string err))
@@ -813,6 +909,10 @@ Returns a hash table mapping upper-case names (\"PZ_BG\") to strings."
          (org-with-wide-buffer
           (unless (org-presi--goto-id id) (error "Unknown node %s" id))
           (org-presi--replace-body (plist-get op :base) (plist-get op :body))))
+        ("media-size"
+         (org-with-wide-buffer
+          (unless (org-presi--goto-id id) (error "Unknown node %s" id))
+          (org-presi--set-media-width (plist-get op :index) (plist-get op :width))))
         ("title"
          (org-with-wide-buffer
           (unless (org-presi--goto-id id) (error "Unknown node %s" id))

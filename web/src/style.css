@@ -482,6 +482,23 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
 .rz-handle[data-rz="e"] { cursor: ew-resize; }
 .rz-handle[data-rz="s"] { cursor: ns-resize; }
 .rz-handle[data-rz="se"] { cursor: nwse-resize; }
+
+/* corner handle of a picture or video in the text (see placeMediaHandle) */
+#media-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 6;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+  cursor: nwse-resize;
+}
+#media-handle[hidden] { display: none; }
+.mode-edit .node .body [data-pz-media].media-hover { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .node.drop-target { outline: 4px dashed #2e9e5b; outline-offset: 6px; }
 
 #edgemenu {

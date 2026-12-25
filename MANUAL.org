@@ -190,11 +190,13 @@ when you release the mouse.
 - For a text node, dragging even the right edge fixes the height the
   node currently has (=PZ_H= is written too), so the font always adapts.
 - A bigger box = a bigger font, a narrower one = a smaller font (text wraps).
-- The font never gets smaller than 1/30 of the node width (12 px in a
+- The font preferably stays at least 1/30 of the node width (12 px in a
   360 px node), so the text stays legible whenever the node fills the
-  screen. If the content does not fit even then, pictures in the text
-  shrink first (down to 40 px in height); if that is still not enough,
-  the node grows taller than =PZ_H=.
+  screen. If the content does not fit even then, pictures and videos in
+  the text shrink first (down to 40 px in height); if that is still not
+  enough, the font gets smaller than that – the box keeps the size you
+  set, so dragging the right edge changes only the width. Only when
+  nothing fits even at 3 px does the node grow taller than =PZ_H=.
 - Applies to text and embedding nodes; images, videos, PDFs and frames
   (=:frame:=) do not change.
 - While editing text (WYSIWYG) the font stays; it is recomputed after saving.
@@ -232,6 +234,16 @@ Every tag becomes a CSS class =tag-NAME=, so you can add your own styles
   More text.
   #+end_example
   A link *with a description* (=[[file:x.png][description]]=) stays a plain link.
+- *A video in the text:* works the same way as an image – a link to a
+  video file (=.mp4=, =.m4v=, =.webm=, =.ogv=, =.mov=, local or
+  =https://=) without a description is shown as a player with controls,
+  =#+ATTR_HTML:= and =#+CAPTION:= included.
+- *Resizing pictures and videos with the mouse:* in edit mode, hover over
+  an image or video that is alone in its paragraph; a round handle appears
+  at its bottom-right corner. Drag it (the aspect ratio stays, at most the
+  node width). On release the width is written to Org as
+  =#+ATTR_HTML: :width N= (an existing =#+ATTR_HTML= line gets or updates
+  its =:width=; other attributes are kept).
 - LaTeX via KaTeX: =\( ... \)=, =\[ ... \]=, =$$ ... $$=.
 - A body consisting *only* of a link to an image, video, YouTube or Vimeo
   is a media node. Videos only start playing after a click. The link can
