@@ -1,0 +1,38 @@
+#+TITLE: Kitchen notes
+# This file is embedded into demo.org (the node “Kitchen (embedded)”).
+# Edit it here or in the browser – changes show up in the presentation
+# right away, and positions (PS_X …) of these nodes are stored in this file.
+
+* Kitchen
+:PROPERTIES:
+:CUSTOM_ID: kitchen
+:END:
+This text lives in =embedded.org=. The presentation pulls in the heading
+*and its whole subtree* – the sub-headings below become children of the
+embedding node.
+
+** Bread
+:PROPERTIES:
+:ID:       embedded-bread
+:PS_X:     -300
+:PS_Y:     430
+:PS_SCALE: 0.7
+:END:
+1. 500 g flour, 10 g salt
+2. 350 ml water, a pinch of yeast
+3. Wait 12 hours, bake at 240 °C
+
+Links work inside embedded content too: [[id:embedded-soup][Soup]].
+
+** Soup
+:PROPERTIES:
+:ID:       embedded-soup
+:PS_X:     300
+:PS_Y:     430
+:PS_SCALE: 0.7
+:PS_BG:    #fff3d6
+:END:
+Bread goes well with a soup.
+
+*** Note for the cook :notes:
+Speaker notes work in embedded files as well.

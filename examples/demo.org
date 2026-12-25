@@ -1,101 +1,83 @@
-#+TITLE: org-presi – demo
-#+PROPERTY: PZ_BG #eeeeee
-#+PROPERTY: PZ_FG #123123
-#+PROPERTY: PZ_GRID 30
-#+PROPERTY: PZ_DOT 2
-#+PROPERTY: PZ_DOT_SHAPE square
-#+PROPERTY: PZ_TITLE_SIZE 200
-#+PROPERTY: PZ_TITLE_COLOR #e0a400
-#+PROPERTY: PZ_TITLE_X 0
-#+PROPERTY: PZ_TITLE_Y -600
+#+TITLE: org-presi – showcase
+#+PROPERTY: PS_THEME paper
+#+PROPERTY: PS_BG #eeeeee
+#+PROPERTY: PS_FG #123123
+#+PROPERTY: PS_GRID 30
+#+PROPERTY: PS_DOT 2
+#+PROPERTY: PS_DOT_SHAPE square
+#+PROPERTY: PS_TITLE_SIZE 200
+#+PROPERTY: PS_TITLE_COLOR #e0a400
+#+PROPERTY: PS_TITLE_X 0
+#+PROPERTY: PS_TITLE_Y -600
+#+PS_RADIUS: 10
 
-* Welcome to org-presi
+# Every feature of org-presi in one file.  Turn on M-x org-presi-mode
+# here, then read the nodes in the browser and the Org source side by side.
+# The lines above are presentation-wide settings (theme, canvas, title);
+# both forms (#+PROPERTY: PS_… and #+PS_…:) work.
+
+* Welcome to /org-presi/
 :PROPERTIES:
 :ID:       demo-uvod
-:PZ_X:     0
-:PZ_Y:     0
-:PZ_W:     520
+:PS_X:     0
+:PS_Y:     0
+:PS_W:     640
+:PS_EDGE_STYLE: curve
 :END:
-Every *heading* is a node on an infinite canvas. Sub-headings are
-connected to their parent with a cable, links like [[id:demo-latex]] are drawn as arrows.
+Every *heading* is a node on an infinite canvas, sub-headings hang on
+their parent by a cable, =[[id:…]]= links are drawn as arrows. Emacs is
+the source of truth – whatever you do in the browser is written here.
 
-- Mouse wheel: zoom
-- Dragging the background: pan
-- Dragging a node: move it (written to =PROPERTIES=)
+- *Wheel* zoom · *drag the background* pan · *O* overview
+- *P* edit ↔ present · *→ / Space* next step · *N* speaker notes
+
+Tour: [[id:demo-text][Text]] · [[id:demo-style][Node styles]] ·
+[[id:demo-inline-media][Media in the text]] · [[id:demo-media][Media nodes]] ·
+[[id:demo-links][Links & arrows]] · [[id:demo-embed][Embedded content]] ·
+[[id:demo-ramec][Frames]] · [[id:demo-emacs][Emacs & export]]
 
 ** Notes :notes:
-Welcome the audience, introduce yourself.
+Speaker notes: a sub-heading tagged =:notes:= is not a node – press *N*
+to show it next to its parent. Welcome the audience, introduce yourself.
 
-** Images
+* *Text* and /formatting/
 :PROPERTIES:
-:ID:       demo-obrazky
-:PZ_X:     -700
-:PZ_Y:     650
-:PZ_SCALE: 0.8
+:ID:       demo-text
+:PS_X:     -1700
+:PS_Y:     1000
+:PS_W:     440
 :END:
-An image is a node whose body is nothing but a link to a file.
-hello
-*** Mountains
-:PROPERTIES:
-:ID:       demo-hory
-:PZ_X:     -236.886
-:PZ_Y:     277.848
-:PZ_SCALE: 0.6
-:PZ_ROT:   -6
-:END:
-[[file:img/hory.svg]]
+Rendered by ox-html: *bold*, /italic/, _underline_, +strike+, ~code~,
+=verbatim=, links like https://orgmode.org – and markup in headings too.
 
-*** City
-:PROPERTIES:
-:ID:       demo-mesto
-:PZ_X:     121.599
-:PZ_Y:     497.208
-:PZ_SCALE: 0.6
-:PZ_ROT:   5
-:END:
-[[file:img/mesto.svg]]
+- [X] checkboxes
+- [ ] lists, nested
+  1. numbered
 
-** Video
-:PROPERTIES:
-:ID:       demo-video
-:PZ_X:     -226.481
-:PZ_Y:     831.193
-:PZ_SCALE: 0.8
-:END:
-YouTube and Vimeo videos only start playing after a click.
-
-*** YouTube
-:PROPERTIES:
-:ID:       demo-youtube
-:PZ_X:     0
-:PZ_Y:     520
-:PZ_SCALE: 0.7
-:END:
-[[https://www.youtube.com/watch?v=aqz-KE-bpKQ]]
+#+begin_quote
+Press *Enter* on a selected node to edit it as WYSIWYG.
+#+end_quote
 
 ** Math
 :PROPERTIES:
 :ID:       demo-latex
-:PZ_X:     -2142.806
-:PZ_Y:     834.414
-:PZ_SCALE: 0.8
-:PZ_EDGE_STYLE: dashed
+:PS_X:     -430
+:PS_Y:     560
+:PS_SCALE: 0.7
 :END:
-An inline formula \(e^{i\pi} + 1 = 0\) and a display one:
+KaTeX: inline \(e^{i\pi} + 1 = 0\) and display
 
 \[ \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2} \]
-
-Back to the [[id:demo-uvod][intro]].
 
 ** Code and a table
 :PROPERTIES:
 :ID:       demo-kod
-:PZ_X:     464.652
-:PZ_Y:     804.461
-:PZ_SCALE: 0.8
-:PZ_W:     460
+:PS_X:     0
+:PS_Y:     560
+:PS_SCALE: 0.7
+:PS_W:     420
 :END:
-Blocks the editor cannot show as WYSIWYG are edited as Org text:
+What the editor cannot show as WYSIWYG is edited as Org text:
 
 #+begin_src emacs-lisp
 (message "Hello from org-presi")
@@ -106,52 +88,312 @@ Blocks the editor cannot show as WYSIWYG are edited as Org text:
 | Lisp     | 1958 |
 | Org      | 2003 |
 
+** Font fitted to the box
+:PROPERTIES:
+:ID:       demo-fit
+:PS_X:     430
+:PS_Y:     560
+:PS_SCALE: 0.7
+:PS_W:     300
+:PS_H:     300
+:END:
+With both =PS_W= and =PS_H= set, the text gets the largest font that
+fits. Drag the handles of this node and watch.
+
+* Node styles
+:PROPERTIES:
+:ID:       demo-style
+:PS_X:     0
+:PS_Y:     1000
+:PS_W:     440
+:END:
+Colours, tags, scale and rotation. Select a node in edit mode and use the
+*Bg* / *Text* pickers in the toolbar, *Shift+wheel* to scale and
+*Alt+wheel* to rotate.
+
+** Custom colours
+:PROPERTIES:
+:ID:       demo-colors
+:PS_X:     -560
+:PS_Y:     520
+:PS_SCALE: 0.6
+:PS_BG:    #1f3b57
+:PS_FG:    #ffe08a
+:END:
+=PS_BG= and =PS_FG= take any CSS colour.
+
+** Highlight :highlight:
+:PROPERTIES:
+:ID:       demo-highlight
+:PS_X:     -280
+:PS_Y:     520
+:PS_SCALE: 0.6
+:END:
+The =:highlight:= tag.
+
+** Dark :dark:
+:PROPERTIES:
+:ID:       demo-dark
+:PS_X:     0
+:PS_Y:     520
+:PS_SCALE: 0.6
+:END:
+The =:dark:= tag.
+
+** Circle :circle:
+:PROPERTIES:
+:ID:       demo-circle
+:PS_X:     280
+:PS_Y:     520
+:PS_SCALE: 0.6
+:END:
+The =:circle:= tag.
+
+** Rotated
+:PROPERTIES:
+:ID:       demo-rotated
+:PS_X:     560
+:PS_Y:     520
+:PS_SCALE: 0.5
+:PS_ROT:   -8
+:END:
+=PS_ROT= and =PS_SCALE=; children inherit both.
+
+* Media in the text
+:PROPERTIES:
+:ID:       demo-inline-media
+:PS_X:     1700
+:PS_Y:     1000
+:PS_W:     440
+:END:
+Pictures and videos can sit inside text. In edit mode hover one that is
+alone in its paragraph and drag the round handle in its corner – the
+width is written as =#+ATTR_HTML: :width N=.
+
+** A picture
+:PROPERTIES:
+:ID:       demo-obrazky
+:PS_X:     -430
+:PS_Y:     560
+:PS_SCALE: 0.7
+:END:
+Mountains, 220 px wide:
+
+#+ATTR_HTML: :width 220
+[[file:img/hory.svg]]
+
+- text continues below
+
+** A video file
+:PROPERTIES:
+:ID:       demo-video-file
+:PS_X:     0
+:PS_Y:     560
+:PS_SCALE: 0.7
+:END:
+A link to a video file (local or https) becomes a player:
+
+https://commons.wikimedia.org/wiki/Special:FilePath/Big_Buck_Bunny_4K.webm
+
+** YouTube via mpv:
+:PROPERTIES:
+:ID:       demo-video
+:PS_X:     430
+:PS_Y:     560
+:PS_SCALE: 0.7
+:END:
+YouTube / Vimeo alone in a paragraph – also as an =mpv:= link meant for
+mpv in Emacs:
+
+[[mpv:https://www.youtube.com/watch?v=aqz-KE-bpKQ][Big Buck Bunny]]
+
+* Media nodes
+:PROPERTIES:
+:ID:       demo-media
+:PS_X:     -1700
+:PS_Y:     2600
+:PS_W:     440
+:END:
+A node whose whole text is *one link* becomes a picture, a video, a PDF
+or a web page preview. Videos start only after a click.
+
+** City
+:PROPERTIES:
+:ID:       demo-mesto
+:PS_X:     -760
+:PS_Y:     520
+:PS_SCALE: 0.55
+:PS_ROT:   4
+:END:
+[[file:img/mesto.svg]]
+
+** YouTube
+:PROPERTIES:
+:ID:       demo-youtube
+:PS_X:     -380
+:PS_Y:     520
+:PS_SCALE: 0.55
+:END:
+https://www.youtube.com/watch?v=aqz-KE-bpKQ
+
+** Vimeo
+:PROPERTIES:
+:ID:       demo-vimeo
+:PS_X:     0
+:PS_Y:     520
+:PS_SCALE: 0.55
+:END:
+https://vimeo.com/76979871
+
+** Web page
+:PROPERTIES:
+:ID:       demo-web
+:PS_X:     380
+:PS_Y:     520
+:PS_SCALE: 0.55
+:END:
+https://en.wikipedia.org/wiki/Phonograph
+
+** PDF, page 2
+:PROPERTIES:
+:ID:       demo-pdf
+:PS_X:     760
+:PS_Y:     520
+:PS_SCALE: 0.55
+:PS_LINKS: demo-links
+:END:
+[[file:img/demo.pdf::2]]
+
+* Links & arrows
+:PROPERTIES:
+:ID:       demo-links
+:PS_X:     0
+:PS_Y:     2600
+:PS_W:     440
+:END:
+=[[id:…]]= links become arrows; this one points to [[id:demo-latex][Math]].
+Drag the ⊕ handle onto another node to add one, click an arrow for its
+menu. The PDF node links here through =PS_LINKS= (its text must stay a
+single link).
+
+** Dashed
+:PROPERTIES:
+:ID:       demo-dashed
+:PS_X:     -450
+:PS_Y:     520
+:PS_SCALE: 0.6
+:PS_EDGE_STYLE: dashed
+:END:
+=PS_EDGE_STYLE: dashed= → [[id:demo-style][Node styles]]
+
+** Straight line
+:PROPERTIES:
+:ID:       demo-line
+:PS_X:     -150
+:PS_Y:     520
+:PS_SCALE: 0.6
+:PS_EDGE_STYLE: line
+:END:
+=PS_EDGE_STYLE: line= → [[id:demo-media][Media nodes]]
+
+** Hidden arrow
+:PROPERTIES:
+:ID:       demo-noedge
+:PS_X:     150
+:PS_Y:     520
+:PS_SCALE: 0.6
+:PS_NOEDGE: demo-uvod
+:END:
+This link to the [[id:demo-uvod][intro]] has no arrow (=PS_NOEDGE=).
+
+** No cable :nocable:
+:PROPERTIES:
+:ID:       demo-nocable
+:PS_X:     450
+:PS_Y:     520
+:PS_SCALE: 0.6
+:END:
+The =:nocable:= tag hides the cable to the parent.
+
+* Embedded content
+:PROPERTIES:
+:ID:       demo-embed
+:PS_X:     1700
+:PS_Y:     2600
+:PS_W:     440
+:END:
+A node whose text is only a link to a heading in *another Org file* shows
+that heading and its whole subtree – edits go back to that file.
+
+** Kitchen (embedded)
+:PROPERTIES:
+:ID:       demo-kitchen
+:PS_X:     0
+:PS_Y:     520
+:PS_SCALE: 0.7
+:END:
+[[file:embedded.org::#kitchen]]
+
 * Frame with details :frame:
 :PROPERTIES:
 :ID:       demo-ramec
-:PZ_X:     2400
-:PZ_Y:     300
-:PZ_W:     1400
-:PZ_H:     900
+:PS_X:     4000
+:PS_Y:     1700
+:PS_W:     1500
+:PS_H:     1100
 :END:
 
 ** Detail A
 :PROPERTIES:
 :ID:       demo-detail-a
-:PZ_X:     -320
-:PZ_Y:     40
-:PZ_SCALE: 0.5
+:PS_X:     -380
+:PS_Y:     0
+:PS_SCALE: 0.8
 :END:
-A small node inside the frame. Zoom in on it.
+A frame (=:frame:=) groups nodes: its children have no cables and the
+whole frame moves as one block. Double-click inside to add a node.
 
 ** Detail B
 :PROPERTIES:
 :ID:       demo-detail-b
-:PZ_X:     320
-:PZ_Y:     40
-:PZ_SCALE: 0.5
-:PZ_NOEDGE: demo-uvod
+:PS_X:     380
+:PS_Y:     -80
+:PS_SCALE: 0.8
 :END:
-This link to the [[id:demo-uvod][intro]] has no arrow (=PZ_NOEDGE=).
+Zoom in on the small node below – nodes can be nested at any scale.
 
 *** Even deeper
 :PROPERTIES:
-:PZ_X:     0
-:PZ_Y:     420
-:PZ_SCALE: 0.3
+:PS_X:     0
+:PS_Y:     330
+:PS_SCALE: 0.3
 :END:
 A node without an =ID= – it gets one the first time you move it.
 
+* Emacs & export
+:PROPERTIES:
+:ID:       demo-emacs
+:PS_X:     0
+:PS_Y:     4000
+:PS_W:     620
+:END:
+Commands (bind them to keys yourself):
+- =org-presi-board= – write on a blank screen from the minibuffer (*B* in the browser)
+- =org-presi-set-theme=, =org-presi-cycle-theme= – =paper=, =minimal=, =dark=,
+  =blueprint=, =brutal=, =glass=, =chalk= (remove =PS_BG= / =PS_FG= above to
+  see the theme colours)
+- =org-presi-arrange= (*A*) – tidy layout · =org-presi-link= – link two headings
+- =org-presi-next= / =org-presi-prev= – step through nodes from Emacs
+- =org-presi-export= – a static folder that opens without Emacs
+- =org-presi-migrate-properties= – rename old =PZ_*= names to =PS_*=
+
+Regular =C-c C-e= export (PDF, HTML) shows videos, PDFs and web pages as
+previews and includes embedded content.
+
 * Hidden node :hidden:
 :PROPERTIES:
-:PZ_X:     -1500
-:PZ_Y:     0
+:ID:       demo-hidden
+:PS_X:     -3300
+:PS_Y:     0
 :END:
 Skipped in the presentation, visible in edit mode.
-* New node
-:PROPERTIES:
-:ID:       3a4354a9-a324-4c65-909e-42440174198f
-:PZ_X:     -229.781
-:PZ_Y:     -790.508
-:PZ_SCALE: 4
-:END:

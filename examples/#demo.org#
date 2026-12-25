@@ -3,9 +3,9 @@
 * Vitajte v org-presi
 :PROPERTIES:
 :ID:       demo-uvod
-:PZ_X:     0
-:PZ_Y:     0
-:PZ_W:     520
+:PS_X:     0
+:PS_Y:     0
+:PS_W:     520
 :END:
 Každý *heading* je uzol na nekonečnom plátne. Podnadpisy sú s rodičom
 spojené káblom, odkazy ako [[id:demo-latex]] sa vykreslia ako šípky.
@@ -20,57 +20,57 @@ Privítať publikum, predstaviť sa.
 ** Obrázky
 :PROPERTIES:
 :ID:       demo-obrazky
-:PZ_X:     -700
-:PZ_Y:     650
-:PZ_SCALE: 0.8
+:PS_X:     -700
+:PS_Y:     650
+:PS_SCALE: 0.8
 :END:
 Obrázok je uzol, ktorého telo tvorí iba odkaz na súbor.
 
 *** Hory
 :PROPERTIES:
 :ID:       demo-hory
-:PZ_X:     -260
-:PZ_Y:     520
-:PZ_SCALE: 0.6
-:PZ_ROT:   -6
+:PS_X:     -260
+:PS_Y:     520
+:PS_SCALE: 0.6
+:PS_ROT:   -6
 :END:
 [[file:img/hory.svg]]
 
 *** Mesto
 :PROPERTIES:
 :ID:       demo-mesto
-:PZ_X:     260
-:PZ_Y:     520
-:PZ_SCALE: 0.6
-:PZ_ROT:   5
+:PS_X:     260
+:PS_Y:     520
+:PS_SCALE: 0.6
+:PS_ROT:   5
 :END:
 [[file:img/mesto.svg]]
 
 ** Video
 :PROPERTIES:
 :ID:       demo-video
-:PZ_X:     0
-:PZ_Y:     700
-:PZ_SCALE: 0.8
+:PS_X:     0
+:PS_Y:     700
+:PS_SCALE: 0.8
 :END:
 Video z YouTube a Vimea sa prehrá až po kliknutí.
 
 *** YouTube
 :PROPERTIES:
 :ID:       demo-youtube
-:PZ_X:     0
-:PZ_Y:     520
-:PZ_SCALE: 0.7
+:PS_X:     0
+:PS_Y:     520
+:PS_SCALE: 0.7
 :END:
 [[https://www.youtube.com/watch?v=aqz-KE-bpKQ]]
 
 ** Matematika
 :PROPERTIES:
 :ID:       demo-latex
-:PZ_X:     700
-:PZ_Y:     650
-:PZ_SCALE: 0.8
-:PZ_EDGE_STYLE: dashed
+:PS_X:     700
+:PS_Y:     650
+:PS_SCALE: 0.8
+:PS_EDGE_STYLE: dashed
 :END:
 Inline vzorec \(e^{i\pi} + 1 = 0\) a blokový:
 
@@ -81,10 +81,10 @@ Späť na [[id:demo-uvod][úvod]].
 ** Kód a tabuľka
 :PROPERTIES:
 :ID:       demo-kod
-:PZ_X:     1400
-:PZ_Y:     650
-:PZ_SCALE: 0.8
-:PZ_W:     460
+:PS_X:     1400
+:PS_Y:     650
+:PS_SCALE: 0.8
+:PS_W:     460
 :END:
 Bloky, ktoré editor nepozná ako WYSIWYG, sa upravujú ako org text:
 
@@ -100,63 +100,63 @@ Bloky, ktoré editor nepozná ako WYSIWYG, sa upravujú ako org text:
 ** Moja téma
 :PROPERTIES:
 :ID:       e2034949-8ad8-4ae7-a70e-376637e31ae5
-:PZ_X:     3432
-:PZ_Y:     650
-:PZ_SCALE: 0.8
+:PS_X:     3432
+:PS_Y:     650
+:PS_SCALE: 0.8
 :END:
 Text novej témy s /dôrazom/
 * Rámec s detailmi :frame:
 :PROPERTIES:
 :ID:       demo-ramec
-:PZ_X:     2400
-:PZ_Y:     300
-:PZ_W:     1400
-:PZ_H:     900
+:PS_X:     2400
+:PS_Y:     300
+:PS_W:     1400
+:PS_H:     900
 :END:
 
 ** Detail A
 :PROPERTIES:
 :ID:       demo-detail-a
-:PZ_X:     -320
-:PZ_Y:     40
-:PZ_SCALE: 0.5
+:PS_X:     -320
+:PS_Y:     40
+:PS_SCALE: 0.5
 :END:
 Malý uzol vnútri rámca. Priblížte sa naň.
 
 ** Detail B
 :PROPERTIES:
 :ID:       demo-detail-b
-:PZ_X:     320
-:PZ_Y:     40
-:PZ_SCALE: 0.5
-:PZ_NOEDGE: demo-uvod
+:PS_X:     320
+:PS_Y:     40
+:PS_SCALE: 0.5
+:PS_NOEDGE: demo-uvod
 :END:
-Tento odkaz na [[id:demo-uvod][úvod]] nemá šípku (=PZ_NOEDGE=).
+Tento odkaz na [[id:demo-uvod][úvod]] nemá šípku (=PS_NOEDGE=).
 
 *** Ešte hlbšie
 :PROPERTIES:
-:PZ_X:     0
-:PZ_Y:     420
-:PZ_SCALE: 0.3
+:PS_X:     0
+:PS_Y:     420
+:PS_SCALE: 0.3
 :END:
 Uzol bez =ID= – dostane ho, až keď ho prvýkrát presuniete.
 
 ** V rámci
 :PROPERTIES:
 :ID:       b10fe2fc-ef0b-4fdd-8cdf-828878b18e5d
-:PZ_X:     0
-:PZ_Y:     270
+:PS_X:     0
+:PS_Y:     270
 :END:
 * Skrytý uzol :hidden:
 :PROPERTIES:
-:PZ_X:     -1500
-:PZ_Y:     0
+:PS_X:     -1500
+:PS_Y:     0
 :END:
 V prezentácii sa preskočí, v režime úprav je viditeľný.
 * Záver
 :PROPERTIES:
 :ID:       28d4cf7f-e263-4e05-a653-2f6ce0140f51
-:PZ_X:     -1137.71
-:PZ_Y:     1902.69
-:PZ_SCALE: 4.2
+:PS_X:     -1137.71
+:PS_Y:     1902.69
+:PS_SCALE: 4.2
 :END:
