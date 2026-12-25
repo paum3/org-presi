@@ -1,4 +1,7 @@
 web/node_modules/
+web/test/
+dist/
+dist-static/
 *.elc
 #*#
 .#*
