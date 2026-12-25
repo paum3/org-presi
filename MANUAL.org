@@ -18,7 +18,8 @@ This file is updated with every new feature. A shorter introduction is in
 Emacs is the single source of truth: everything you do in the browser is
 written to the buffer. You save it yourself (=C-x C-s=) and =undo= works.
 
-Demo: [[file:examples/demo.org]].
+Demo: [[file:examples/demo.org]] – a showcase of every feature (it embeds
+[[file:examples/embedded.org]]).
 
 ** Emacs settings (=M-x customize-group RET org-presi=)
 | Variable                     | Meaning                                    | Default                 |
@@ -40,7 +41,8 @@ content, see [[*Content embedded from another file][Embedded content]]),
 =org-presi-toggle-view= / =org-presi-present= / =org-presi-edit= (browser
 mode, see [[*Browser controls][Controls]]),
 =org-presi-board= (board, see [[*Board (writing on a blank screen)][Board]]),
-=org-presi-set-theme= / =org-presi-cycle-theme= (change the theme, see [[*Theme (=PZ_THEME=)][Theme]]).
+=org-presi-set-theme= / =org-presi-cycle-theme= (change the theme, see [[*Theme (=PS_THEME=)][Theme]]),
+=org-presi-migrate-properties= (rename the old =PZ_*= names, see [[*Troubleshooting][Troubleshooting]]).
 
 The commands have no default keys; bind them yourself, e.g.:
 #+begin_src emacs-lisp
@@ -55,8 +57,8 @@ Other variables: =org-presi-screenshot-*= (see [[*Web pages (preview as an image
 They are written *before the first heading* (=*=). Both forms are equivalent:
 
 #+begin_example
-#+PROPERTY: PZ_BG #1e2230
-#+PZ_BG: #1e2230
+#+PROPERTY: PS_BG #1e2230
+#+PS_BG: #1e2230
 #+end_example
 
 A change shows up in the browser right after the buffer is edited (no
@@ -66,21 +68,21 @@ need to save). Colors: any CSS notation – =#1e2230=, =rgb(30 34 48)=,
 ** Complete example
 #+begin_example
 #+TITLE: My presentation
-#+PROPERTY: PZ_THEME dark
-#+PROPERTY: PZ_RADIUS 0
-#+PROPERTY: PZ_BG #101418
-#+PROPERTY: PZ_FG #2c3440
-#+PROPERTY: PZ_GRID 32 16
-#+PROPERTY: PZ_DOT 3
-#+PROPERTY: PZ_DOT_SHAPE square
-#+PROPERTY: PZ_TITLE_SIZE 220
-#+PROPERTY: PZ_TITLE_COLOR #e0a400
-#+PROPERTY: PZ_TITLE_Y -700
+#+PROPERTY: PS_THEME dark
+#+PROPERTY: PS_RADIUS 0
+#+PROPERTY: PS_BG #101418
+#+PROPERTY: PS_FG #2c3440
+#+PROPERTY: PS_GRID 32 16
+#+PROPERTY: PS_DOT 3
+#+PROPERTY: PS_DOT_SHAPE square
+#+PROPERTY: PS_TITLE_SIZE 220
+#+PROPERTY: PS_TITLE_COLOR #e0a400
+#+PROPERTY: PS_TITLE_Y -700
 #+end_example
 
-** Theme (=PZ_THEME=)
+** Theme (=PS_THEME=)
 A theme changes colors, node corners, borders, shadows, the font and the
-default grid all at once. Other =PZ_*= settings take precedence over the
+default grid all at once. Other =PS_*= settings take precedence over the
 theme, so you can fine-tune it further.
 
 | Value       | Look                                                             |
@@ -97,56 +99,56 @@ You can also change the theme from Emacs without editing the header by hand:
 - =M-x org-presi-set-theme= – pick a theme (with completion),
 - =M-x org-presi-cycle-theme= – the next theme in order (with =C-u= the previous one).
 
-Both commands rewrite the =PZ_THEME= line in the header (or add
-=#+PZ_THEME:= after the other =#+= lines) and the browser switches
+Both commands rewrite the =PS_THEME= line in the header (or add
+=#+PS_THEME:= after the other =#+= lines) and the browser switches
 immediately. Only the buffer changes; you save it yourself. They work in
 an Org buffer and from anywhere else (then they change the buffer being
-presented). Note: if the header has =PZ_BG= / =PZ_FG=, those take
+presented). Note: if the header has =PS_BG= / =PS_FG=, those take
 precedence over the theme's colors.
 
-** Node corners (=PZ_RADIUS=)
+** Node corners (=PS_RADIUS=)
 Corner rounding in px, independent of the theme. =0= = square corners.
 Frames (=:frame:=) have double the rounding.
 
 ** Background and grid
 | Setting        | Meaning                                                              | Default          |
 |----------------+----------------------------------------------------------------------+------------------|
-| =PZ_BG=        | background color                                                     | from the theme   |
-| =PZ_FG=        | color of the grid “pixels” (foreground)                              | from the theme   |
-| =PZ_GRID=      | spacing in px: =30=, or horizontal and vertical =40 20=; =none= turns the grid off | from the theme (22) |
-| =PZ_DOT=       | pixel size in px (at most the spacing)                               | from the theme (2) |
-| =PZ_DOT_SHAPE= | =circle= or =square=                                                 | from the theme   |
+| =PS_BG=        | background color                                                     | from the theme   |
+| =PS_FG=        | color of the grid “pixels” (foreground)                              | from the theme   |
+| =PS_GRID=      | spacing in px: =30=, or horizontal and vertical =40 20=; =none= turns the grid off | from the theme (22) |
+| =PS_DOT=       | pixel size in px (at most the spacing)                               | from the theme (2) |
+| =PS_DOT_SHAPE= | =circle= or =square=                                                 | from the theme   |
 
 The grid is fixed to the screen (a wallpaper); it does not move when the
 canvas is panned or zoomed.
 
 Ideas:
-- graph paper: =PZ_GRID 10=, =PZ_DOT 1=, =PZ_DOT_SHAPE square=
-- sparse dots: =PZ_GRID 60=, =PZ_DOT 4=
-- horizontal “lines”: =PZ_GRID 4 40=, =PZ_DOT 2=, =PZ_DOT_SHAPE square=
-- plain background: =PZ_GRID none=
+- graph paper: =PS_GRID 10=, =PS_DOT 1=, =PS_DOT_SHAPE square=
+- sparse dots: =PS_GRID 60=, =PS_DOT 4=
+- horizontal “lines”: =PS_GRID 4 40=, =PS_DOT 2=, =PS_DOT_SHAPE square=
+- plain background: =PS_GRID none=
 
 ** Presentation title on the canvas
 The text is taken from =#+TITLE:=. Without =#+TITLE= no title is shown.
 
 | Setting          | Meaning                                                 | Default              |
 |------------------+---------------------------------------------------------+----------------------|
-| =PZ_TITLE=       | =no= hides the title; any other text replaces =#+TITLE= | =#+TITLE=            |
-| =PZ_TITLE_SIZE=  | font size (in canvas units)                             | =160=                |
-| =PZ_TITLE_COLOR= | color                                                   | the theme text color |
-| =PZ_TITLE_FONT=  | font, e.g. =Georgia, serif=                             | the theme font       |
-| =PZ_TITLE_X=     | horizontal position of the title's *center*             | center of the nodes  |
-| =PZ_TITLE_Y=     | vertical position of the center (negative = higher)     | above the top node   |
+| =PS_TITLE=       | =no= hides the title; any other text replaces =#+TITLE= | =#+TITLE=            |
+| =PS_TITLE_SIZE=  | font size (in canvas units)                             | =160=                |
+| =PS_TITLE_COLOR= | color                                                   | the theme text color |
+| =PS_TITLE_FONT=  | font, e.g. =Georgia, serif=                             | the theme font       |
+| =PS_TITLE_X=     | horizontal position of the title's *center*             | center of the nodes  |
+| =PS_TITLE_Y=     | vertical position of the center (negative = higher)     | above the top node   |
 
-The coordinates are the same as =PZ_X= / =PZ_Y= of top-level nodes (the
-y axis points down). Without =PZ_TITLE_X/Y= the title is computed from
+The coordinates are the same as =PS_X= / =PS_Y= of top-level nodes (the
+y axis points down). Without =PS_TITLE_X/Y= the title is computed from
 the nodes, so it moves when you move the topmost node – fixed
 coordinates prevent that. The title is included in the overview (=O=).
 It cannot be dragged with the mouse yet.
 
 The title is as wide as the presentation's content (all nodes together);
 long text wraps and is centered. If the content is narrow, the title will
-have many lines – reduce =PZ_TITLE_SIZE=.
+have many lines – reduce =PS_TITLE_SIZE=.
 
 When the cursor in Emacs is in the file header (the lines before the
 first heading, e.g. =#+TITLE:=), the browser zooms out to the whole
@@ -161,23 +163,33 @@ its parent with a “cable”, and its position, scale and rotation are
 | Property        | Meaning                                                             | How to change with the mouse           |
 |-----------------+---------------------------------------------------------------------+----------------------------------------|
 | =ID=            | identifier (for links); added automatically on edit                 | –                                      |
-| =PZ_X=, =PZ_Y=  | position of the center relative to the parent                       | dragging the node                      |
-| =PZ_SCALE=      | scale relative to the parent (1 = normal)                           | Shift+wheel                            |
-| =PZ_ROT=        | rotation in degrees                                                 | Alt+wheel                              |
-| =PZ_W=          | width                                                               | handle on the right edge / corner      |
-| =PZ_H=          | minimal height (content is never clipped)                           | handle on the bottom edge / corner     |
-| =PZ_TYPE=       | forced type: =text=, =image=, =video=, =youtube=, =vimeo=, =frame=  | –                                      |
-| =PZ_EDGE_STYLE= | style of arrows from links: =arrow=, =dashed=, =curve=, =line=      | click an arrow → menu                  |
-| =PZ_NOEDGE=     | IDs (space-separated) to which no arrow is drawn                    | click an arrow → Hide                  |
-| =PZ_LINKS=      | IDs (space-separated) an arrow points to (outside the text)         | ⊕ from a media node, =org-presi-link=  |
-Nodes without =PZ_X= / =PZ_Y= are placed automatically.
+| =PS_X=, =PS_Y=  | position of the center relative to the parent                       | dragging the node                      |
+| =PS_SCALE=      | scale relative to the parent (1 = normal)                           | Shift+wheel                            |
+| =PS_ROT=        | rotation in degrees                                                 | Alt+wheel                              |
+| =PS_W=          | width                                                               | handle on the right edge / corner      |
+| =PS_H=          | minimal height (content is never clipped)                           | handle on the bottom edge / corner     |
+| =PS_TYPE=       | forced type: =text=, =image=, =video=, =youtube=, =vimeo=, =frame=  | –                                      |
+| =PS_EDGE_STYLE= | style of arrows from links: =arrow=, =dashed=, =curve=, =line=      | click an arrow → menu                  |
+| =PS_NOEDGE=     | IDs (space-separated) to which no arrow is drawn                    | click an arrow → Hide                  |
+| =PS_LINKS=      | IDs (space-separated) an arrow points to (outside the text)         | ⊕ from a media node, =org-presi-link=  |
+| =PS_BG=         | background colour of the node (any CSS colour)                      | toolbar: /Bg/ (⊘ resets)               |
+| =PS_FG=         | text colour of the node, incl. title and links                      | toolbar: /Text/ (⊘ resets)             |
+Nodes without =PS_X= / =PS_Y= are placed automatically.
+
+*Node colours:* =PS_BG= and =PS_FG= take any CSS colour (=#ffeeaa=,
+=tomato=, =rgb(10, 20, 30)=, =hsl(…)=). In edit mode select a node and use
+the /Bg/ and /Text/ colour pickers in the toolbar – the node changes live
+and the colour is written to Org when the picker closes; ⊘ removes both.
+They override the theme and the =:highlight:= / =:dark:= tags. (In the
+lines before the first heading, =PS_BG= / =PS_FG= still set the colours of
+the whole canvas – see the presentation settings.)
 
 Default width: text 360, media 480, frame 1600.
 
 ** Resizing with the mouse
 In edit mode, select a node – three white handles appear:
-- right edge: width (=PZ_W=)
-- bottom edge: height (=PZ_H=)
+- right edge: width (=PS_W=)
+- bottom edge: height (=PS_H=)
 - bottom-right corner: both
 
 The node grows symmetrically around its center, so neither its position
@@ -185,10 +197,10 @@ nor the positions of its sub-headings change. The Org file is written
 when you release the mouse.
 
 *Font fitted to the size:* a text node with a fixed width and height
-(=PZ_W= + =PZ_H=) always has the largest font at which the whole content
+(=PS_W= + =PS_H=) always has the largest font at which the whole content
 (title and text) fits in the box – it changes live while dragging.
 - For a text node, dragging even the right edge fixes the height the
-  node currently has (=PZ_H= is written too), so the font always adapts.
+  node currently has (=PS_H= is written too), so the font always adapts.
 - A bigger box = a bigger font, a narrower one = a smaller font (text wraps).
 - The font preferably stays at least 1/30 of the node width (12 px in a
   360 px node), so the text stays legible whenever the node fills the
@@ -196,11 +208,11 @@ when you release the mouse.
   the text shrink first (down to 40 px in height); if that is still not
   enough, the font gets smaller than that – the box keeps the size you
   set, so dragging the right edge changes only the width. Only when
-  nothing fits even at 3 px does the node grow taller than =PZ_H=.
+  nothing fits even at 3 px does the node grow taller than =PS_H=.
 - Applies to text and embedding nodes; images, videos, PDFs and frames
   (=:frame:=) do not change.
 - While editing text (WYSIWYG) the font stays; it is recomputed after saving.
-- Delete =PZ_H= in Emacs to get the normal font back.
+- Delete =PS_H= in Emacs to get the normal font back.
 
 ** Tags
 | Tag           | Effect                                                            |
@@ -238,8 +250,16 @@ Every tag becomes a CSS class =tag-NAME=, so you can add your own styles
   video file (=.mp4=, =.m4v=, =.webm=, =.ogv=, =.mov=, local or
   =https://=) without a description is shown as a player with controls,
   =#+ATTR_HTML:= and =#+CAPTION:= included.
+- *YouTube / Vimeo in the text:* a YouTube or Vimeo link (bare URL or
+  =[[URL]]=, without a description) alone in its paragraph shows a
+  thumbnail; click ▶ to play. Inside a sentence it stays a plain link.
+- *mpv links in the text:* =[[mpv:URL]]= or =[[mpv:URL][description]]=
+  (a link meant for mpv in Emacs) alone in its paragraph is played in the
+  presentation too – YouTube / Vimeo as a thumbnail, a video file
+  (=[[mpv:~/videos/x.mp4]]=) as a player. The description is not shown.
+  Other mpv links are exported as usual.
 - *Resizing pictures and videos with the mouse:* in edit mode, hover over
-  an image or video that is alone in its paragraph; a round handle appears
+  an image or video (also YouTube / Vimeo) that is alone in its paragraph; a round handle appears
   at its bottom-right corner. Drag it (the aspect ratio stays, at most the
   node width). On release the width is written to Org as
   =#+ATTR_HTML: :width N= (an existing =#+ATTR_HTML= line gets or updates
@@ -338,7 +358,7 @@ If =books-directory= is not set, the path is relative to the Org file.
 - The page where you stopped is remembered until you reload the page; it
   is not written to the Org file. Change it permanently with the number
   after =::=.
-- Get a bigger page via the node width (handles, =PZ_W=) or =PZ_SCALE=.
+- Get a bigger page via the node width (handles, =PS_W=) or =PS_SCALE=.
 - The whole file is loaded from Emacs at once on first display – with
   very large books (hundreds of MB) this takes a while.
 - =[[id:...]]= links are drawn as arrows; clicking one flies to the target.
@@ -368,7 +388,7 @@ file* pulls all of that content into the presentation:
 - Changes in the source file (in Emacs) show up in the presentation
   immediately.
 - *Moving, resizing, scaling, rotating, and editing the text and title*
-  of an embedded node are written to the *source file* (=PZ_X=, … live
+  of an embedded node are written to the *source file* (=PS_X=, … live
   there) – save that file afterwards. The same goes for automatic layout.
 - Adding, deleting, re-parenting and linking embedded nodes is not
   possible from the browser – do it in the source file.
@@ -451,12 +471,12 @@ frame), except to itself.
 - Where the link is written:
   - text node: =[[id:TARGET][Title]]= at the end of the text,
   - media node (image, video, PDF, web): its text must remain a single
-    link, so the target is added to the =PZ_LINKS= property.
+    link, so the target is added to the =PS_LINKS= property.
   The target (and with =org-presi-link= also the source) gets an =ID= if
   it has none. If the link already exists but its arrow is hidden, the
   arrow is shown again.
-- Clicking an arrow: /Go to target/, /Hide arrow/ (=PZ_NOEDGE=),
-  /Remove link/ (from the text and from =PZ_LINKS=), arrow style (=PZ_EDGE_STYLE=).
+- Clicking an arrow: /Go to target/, /Hide arrow/ (=PS_NOEDGE=),
+  /Remove link/ (from the text and from =PS_LINKS=), arrow style (=PS_EDGE_STYLE=).
 - Clicking a cable: /Hide cable/ (tag =:nocable:=).
 
 ** Editing text (WYSIWYG)
@@ -482,15 +502,15 @@ confirmation). The nodes move smoothly.
 - Several trees (top-level headings) are placed in columns so that the
   whole roughly has the shape of the screen – the /Overview/ (=O=) shows
   all of it.
-- Node scale (=PZ_SCALE=) and rotation (=PZ_ROT=) are kept; gaps adapt
+- Node scale (=PS_SCALE=) and rotation (=PS_ROT=) are kept; gaps adapt
   to the node sizes. The node sizes used are those seen up close (with
   the title and loaded images).
 - Frame (=:frame:=): what is inside it does not move relative to it – the
   whole frame moves as one block; sub-headings outside the frame go to
   its right. Overlaps /inside/ a frame are not resolved.
-- A presentation title at a fixed place (=PZ_TITLE_X= / =PZ_TITLE_Y=) is
+- A presentation title at a fixed place (=PS_TITLE_X= / =PS_TITLE_Y=) is
   not covered; nodes are placed below it.
-- =PZ_X= / =PZ_Y= of all nodes are written (nodes without an =ID= get one).
+- =PS_X= / =PS_Y= of all nodes are written (nodes without an =ID= get one).
   It can be undone in Emacs (=undo=); you save yourself.
 
 The layout is computed by the browser (only it knows the real node
@@ -500,7 +520,7 @@ first answer is written.
 ** Board (writing on a blank screen)
 A second layer above the presentation: the whole screen (including the
 toolbar) is covered with the background color of the current theme (or
-=PZ_BG=), without the dot grid.
+=PS_BG=), without the dot grid.
 
 =M-x org-presi-board= in Emacs:
 - turns on the board and opens a minibuffer with the prompt
@@ -617,7 +637,7 @@ cd web && npm run build    # then Ctrl+Shift+R in the browser
 
 ** A new theme
 Add a block at the end of =style.css= and select it in the Org file with
-=#+PROPERTY: PZ_THEME mine=:
+=#+PROPERTY: PS_THEME mine=:
 
 #+begin_src css
 :root[data-theme="mine"] {
@@ -634,6 +654,11 @@ Add a block at the end of =style.css= and select it in the Org file with
 Then in Org: =* Watch out :warning:=.
 
 * Troubleshooting
+- *Nodes lost their positions / settings are ignored after an update:*
+  the properties used to be called =PZ_*= and are now =PS_*=. Run
+  =M-x org-presi-migrate-properties= in the old file (it renames =:PZ_X:=,
+  =#+PROPERTY: PZ_…= and =#+PZ_…:=) and save it. =org-presi-mode= reminds
+  you when a file still uses the old names.
 - *A change in =org-presi.el= did not take effect:* =M-x load-file= on
   =elisp/org-presi.el=, then turn =org-presi-mode= off and on.
 - *A change in CSS/JS did not take effect:* =npm run build= in =web/= and
@@ -641,8 +666,8 @@ Then in Org: =* Watch out :warning:=.
 - *Checking what Emacs sends:* open http://127.0.0.1:8090/api/state –
   you will find =settings= (settings from the header), =docTitle= and the
   nodes there.
-- *The whole background is a single color like the grid:* =PZ_DOT= is as
-  large as =PZ_GRID=; reduce =PZ_DOT=.
+- *The whole background is a single color like the grid:* =PS_DOT= is as
+  large as =PS_GRID=; reduce =PS_DOT=.
 - *Disconnected from Emacs:* Emacs must be running with =org-presi-mode=
   on; the page reconnects by itself.
 

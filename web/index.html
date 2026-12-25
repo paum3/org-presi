@@ -21,8 +21,8 @@
       </svg>
     </div>
     <div id="link-handle" hidden title="Drag onto another node to create a link">+</div>
-    <div class="rz-handle" data-rz="e" hidden title="Width (PZ_W)"></div>
-    <div class="rz-handle" data-rz="s" hidden title="Height (PZ_H)"></div>
+    <div class="rz-handle" data-rz="e" hidden title="Width (PS_W)"></div>
+    <div class="rz-handle" data-rz="s" hidden title="Height (PS_H)"></div>
     <div class="rz-handle" data-rz="se" hidden title="Width and height"></div>
     <div id="media-handle" hidden title="Drag to resize the picture (#+ATTR_HTML: :width)"></div>
   </div>
@@ -35,6 +35,9 @@
       <button data-action="child" title="New sub-heading (Tab)">+ Child</button>
       <button data-action="sibling" title="New sibling (Shift+Enter)">+ Sibling</button>
       <button data-action="delete" title="Delete the node with its subtree (Delete)">Delete</button>
+      <label class="color-pick" title="Background colour of the node (PS_BG)">Bg<input type="color" data-color="bg" disabled></label>
+      <label class="color-pick" title="Text colour of the node (PS_FG)">Text<input type="color" data-color="fg" disabled></label>
+      <button data-action="colors-reset" title="Default colours (removes PS_BG / PS_FG)">⊘</button>
       <button data-action="arrange" title="Arrange all nodes by hierarchy, without overlaps (A)">Arrange</button>
     </span>
     <button data-action="prev" title="Previous (←)">‹</button>

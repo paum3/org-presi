@@ -36,6 +36,9 @@ export interface PNode {
   links: string[];
   noedge: string[];
   edgeStyle: string | null;
+  /** Custom background / text colour (PS_BG / PS_FG), any CSS colour. */
+  bg?: string | null;
+  fg?: string | null;
   line: number;
   /** Embedded content of another file (written back to that file). */
   ext?: boolean;
@@ -50,7 +53,7 @@ export interface State {
   title: string;
   /** The #+TITLE keyword, or null when the file has none. */
   docTitle?: string | null;
-  /** Presentation-wide PZ_* settings (#+PROPERTY: PZ_BG #123456). */
+  /** Presentation-wide PS_* settings (#+PROPERTY: PS_BG #123456). */
   settings?: Record<string, string>;
   /** client id -> last operation sequence number Emacs has applied */
   acks: Record<string, number>;

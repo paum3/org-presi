@@ -65,7 +65,7 @@ const cam = new Camera(viewport, world, () => updateLOD());
 
 const defaultWidth = (n: PNode) => n.w ?? (n.type === 'frame' ? 1600 : n.media ? 480 : 360);
 
-/** Positions for nodes that have no PZ_X / PZ_Y yet. */
+/** Positions for nodes that have no PS_X / PS_Y yet. */
 function autoPositions(list: PNode[]) {
   const groups = new Map<string | null, PNode[]>();
   for (const n of list) {
@@ -214,14 +214,25 @@ function renderNode(n: PNode) {
     resizeObserver.observe(el);
   }
   const so = sizeOverrides.get(n.id);
-  const key = JSON.stringify([n.title, n.titleHtml, n.type, n.media, n.html, n.tags, n.w, n.h, so?.w, so?.h, n.ext, n.embed]);
+  const key = JSON.stringify([n.title, n.titleHtml, n.bg, n.fg, n.type, n.media, n.html, n.tags, n.w, n.h, so?.w, so?.h, n.ext, n.embed]);
   if (el.dataset.key === key) return;
   el.dataset.key = key;
-  el.dataset.base = ['node', `type-${n.type}`, ...(n.ext ? ['ext'] : []), ...n.tags.map((t) => `tag-${t}`)].join(' ');
+  el.dataset.base = [
+    'node',
+    `type-${n.type}`,
+    ...(n.ext ? ['ext'] : []),
+    ...(n.bg ? ['custom-bg'] : []),
+    ...(n.fg ? ['custom-fg'] : []),
+    ...n.tags.map((t) => `tag-${t}`),
+  ].join(' ');
   el.className = el.dataset.base;
+  el.style.background = cssSafe(n.bg ?? '');
+  el.style.color = cssSafe(n.fg ?? '');
   setNodeSize(el, so?.w ?? defaultWidth(n), so ? so.h : n.h);
   const titleEl = el.querySelector('.title') as HTMLElement;
-  titleEl.innerHTML = titleHtml(n);
+  // one inline box: a zoomed-out title is a flexbox, which would drop the
+  // spaces between text and <b>/<i> items
+  titleEl.innerHTML = `<span>${titleHtml(n)}</span>`;
   renderMath(titleEl);
   const body = el.querySelector('.body') as HTMLElement;
   body.innerHTML = (mediaHtml(n) ?? n.html) + embedLabel(n);
@@ -254,12 +265,12 @@ const MIN_FONT_PX = 3;
 const MIN_IMG_H = 40;
 
 /**
- * A text node with a fixed width and height (PZ_W + PZ_H, e.g. set with the
+ * A text node with a fixed width and height (PS_W + PS_H, e.g. set with the
  * resize handles) gets the largest font at which all its content still
  * fits the box. Title and text grow together (their sizes are in em).
  * The font never drops below width / MIN_FONT_RATIO: when the content does
  * not fit even then, the pictures in the text shrink instead of the text,
- * and if that is still not enough the node grows taller than PZ_H.
+ * and if that is still not enough the node grows taller than PS_H.
  */
 function fitFont(id: string) {
   const n = nodes.get(id);
@@ -300,7 +311,7 @@ function fitFont(id: string) {
         img.style.objectFit = 'contain';
       }
     }
-    // The box (PZ_W × PZ_H) wins: if it still does not fit, the font goes
+    // The box (PS_W × PS_H) wins: if it still does not fit, the font goes
     // below the legibility limit rather than the node growing taller –
     // otherwise widening a node would make it taller too.
     if (!fits(lo)) {
@@ -336,7 +347,7 @@ function embedLabel(n: PNode) {
 const isExt = (id: string | null | undefined) => !!id && !!nodes.get(id)?.ext;
 const EXT_MSG = 'Embedded content (from another file) cannot be changed this way – edit it in its source file';
 
-/** Width and (minimum) height of a node, i.e. PZ_W / PZ_H. */
+/** Width and (minimum) height of a node, i.e. PS_W / PS_H. */
 function setNodeSize(el: HTMLElement, w: number, h: number | null) {
   el.style.width = `${w}px`;
   el.style.minHeight = h ? `${h}px` : '';
@@ -382,39 +393,39 @@ const cssSafe = (v: string | undefined) => (v ?? '').replace(/["'<>;{}\\]/g, '')
 
 /**
  * Background colour, a grid of "pixels" and the canvas title, from the
- * #+PROPERTY: PZ_… lines of the Org file.
+ * #+PROPERTY: PS_… lines of the Org file.
  */
 function applySettings(s: State) {
   settings = s.settings ?? {};
   const html = document.documentElement;
   const root = html.style;
-  // PZ_THEME picks one of the :root[data-theme=…] blocks in style.css.
-  const theme = cssSafe(settings.PZ_THEME).toLowerCase();
+  // PS_THEME picks one of the :root[data-theme=…] blocks in style.css.
+  const theme = cssSafe(settings.PS_THEME).toLowerCase();
   if (theme && theme !== 'paper' && theme !== 'default') html.dataset.theme = theme;
   else delete html.dataset.theme;
   const set = (name: string, v: string) => (v ? root.setProperty(name, v) : root.removeProperty(name));
-  const bg = cssSafe(settings.PZ_BG);
-  const fg = cssSafe(settings.PZ_FG);
+  const bg = cssSafe(settings.PS_BG);
+  const fg = cssSafe(settings.PS_FG);
   set('--bg', bg);
   set('--dot', fg);
-  // PZ_RADIUS: corner rounding of the nodes in px (0 = square corners).
-  const radius = num(settings.PZ_RADIUS, NaN);
+  // PS_RADIUS: corner rounding of the nodes in px (0 = square corners).
+  const radius = num(settings.PS_RADIUS, NaN);
   set('--radius', Number.isFinite(radius) ? `${Math.max(0, radius)}px` : '');
 
   // Grid defaults come from the theme (--grid, --dot-size, --dot-shape).
   const css = getComputedStyle(html);
   const cssVar = (name: string) => css.getPropertyValue(name).trim();
-  // PZ_GRID: "22" or "40 20" (horizontal, vertical spacing in px); "none" hides it.
-  const [gx, gy] = (settings.PZ_GRID ?? '').trim().split(/\s+/).map((v) => num(v, NaN));
+  // PS_GRID: "22" or "40 20" (horizontal, vertical spacing in px); "none" hides it.
+  const [gx, gy] = (settings.PS_GRID ?? '').trim().split(/\s+/).map((v) => num(v, NaN));
   const sx = Number.isFinite(gx) ? gx : num(cssVar('--grid'), 22);
   const sy = Number.isFinite(gy) ? gy : sx;
   // A dot larger than the spacing would fill the whole canvas.
-  const dot = Math.min(num(settings.PZ_DOT, num(cssVar('--dot-size'), 2)), sx, sy);
-  if (isOff(settings.PZ_GRID) || sx <= 0 || sy <= 0 || dot <= 0) {
+  const dot = Math.min(num(settings.PS_DOT, num(cssVar('--dot-size'), 2)), sx, sy);
+  if (isOff(settings.PS_GRID) || sx <= 0 || sy <= 0 || dot <= 0) {
     viewport.style.backgroundImage = 'none';
   } else {
     const color = cssSafe(fg || cssVar('--dot'));
-    const square = /^(square|pixel|rect)/i.test(settings.PZ_DOT_SHAPE || cssVar('--dot-shape'));
+    const square = /^(square|pixel|rect)/i.test(settings.PS_DOT_SHAPE || cssVar('--dot-shape'));
     const mark = square
       ? `<rect x="${sx / 2 - dot / 2}" y="${sy / 2 - dot / 2}" width="${dot}" height="${dot}" shape-rendering="crispEdges"/>`
       : `<circle cx="${sx / 2}" cy="${sy / 2}" r="${dot / 2}"/>`;
@@ -423,17 +434,17 @@ function applySettings(s: State) {
     viewport.style.backgroundSize = `${sx}px ${sy}px`;
   }
 
-  // PZ_TITLE: hide it with "no", or give a different text than #+TITLE.
-  const custom = settings.PZ_TITLE?.trim();
+  // PS_TITLE: hide it with "no", or give a different text than #+TITLE.
+  const custom = settings.PS_TITLE?.trim();
   const text = isOff(custom) ? '' : custom || s.docTitle || '';
   titleEl.hidden = !text;
   titleEl.textContent = text;
-  titleEl.style.fontSize = `${num(settings.PZ_TITLE_SIZE, 160)}px`;
-  titleEl.style.color = cssSafe(settings.PZ_TITLE_COLOR);
-  titleEl.style.fontFamily = cssSafe(settings.PZ_TITLE_FONT);
+  titleEl.style.fontSize = `${num(settings.PS_TITLE_SIZE, 160)}px`;
+  titleEl.style.color = cssSafe(settings.PS_TITLE_COLOR);
+  titleEl.style.fontFamily = cssSafe(settings.PS_TITLE_FONT);
 }
 
-/** Put the title at PZ_TITLE_X/Y, or centred above all nodes. */
+/** Put the title at PS_TITLE_X/Y, or centred above all nodes. */
 function placeTitle() {
   if (titleEl.hidden) {
     titleBox = null;
@@ -453,8 +464,8 @@ function placeTitle() {
   }
   const w = titleEl.offsetWidth / 2;
   const h = titleEl.offsetHeight / 2;
-  let x = num(settings.PZ_TITLE_X, NaN);
-  let y = num(settings.PZ_TITLE_Y, NaN);
+  let x = num(settings.PS_TITLE_X, NaN);
+  let y = num(settings.PS_TITLE_Y, NaN);
   if (Number.isNaN(x) || Number.isNaN(y)) {
     if (Number.isNaN(x)) x = b ? (b.x0 + b.x1) / 2 : 0;
     if (Number.isNaN(y)) y = b ? b.y0 - h * 1.6 : 0;
@@ -601,7 +612,7 @@ function placeResizeHandles(id: string | null) {
   }
 }
 
-/** Write a size set with the resize handles to Org (PZ_W / PZ_H). */
+/** Write a size set with the resize handles to Org (PS_W / PS_H). */
 async function commitSize(id: string, keys: ('w' | 'h')[]) {
   const o = sizeOverrides.get(id);
   if (!o) return;
@@ -769,6 +780,7 @@ function goStep(i: number) {
 }
 
 function updateChrome() {
+  updateColorInputs();
   stepEl.textContent = step < 0 ? `– / ${path.length}` : `${step + 1} / ${path.length}`;
   const modeBtn = $('[data-action="mode"]');
   modeBtn.textContent = mode === 'edit' ? 'Edit' : 'Present';
@@ -1450,8 +1462,68 @@ function action(name: string) {
 
 $('#toolbar').addEventListener('click', (e) => {
   const b = (e.target as Element).closest<HTMLElement>('button[data-action]');
-  if (b) action(b.dataset.action!);
+  if (b?.dataset.action === 'colors-reset') setColors({ bg: '', fg: '' });
+  else if (b) action(b.dataset.action!);
 });
+
+// ---------------------------------------------------------------- node colours
+
+const colorInputs = [...document.querySelectorAll<HTMLInputElement>('#toolbar input[data-color]')];
+const colorCtx = document.createElement('canvas').getContext('2d')!;
+
+/** Any CSS colour as #rrggbb (what <input type="color"> accepts). */
+function toHex(c: string | null | undefined, fallback: string) {
+  if (!c) return fallback;
+  colorCtx.fillStyle = fallback;
+  colorCtx.fillStyle = c;
+  const v = String(colorCtx.fillStyle);
+  return /^#[0-9a-f]{6}$/i.test(v) ? v : fallback;
+}
+
+/** The colour pickers show the colours of the selected node. */
+function updateColorInputs() {
+  const n = selected ? nodes.get(selected) : undefined;
+  const el = selected ? els.get(selected) : undefined;
+  const style = el ? getComputedStyle(el) : null;
+  for (const input of colorInputs) {
+    input.disabled = !n;
+    if (!n || document.activeElement === input) continue;
+    const own = input.dataset.color === 'bg' ? n.bg : n.fg;
+    const shown = own ?? (input.dataset.color === 'bg' ? style?.backgroundColor : style?.color);
+    input.value = toHex(shown, input.dataset.color === 'bg' ? '#ffffff' : '#222222');
+  }
+}
+
+/** Write PS_BG / PS_FG of the selected node ('' removes the colour). */
+async function setColors(c: { bg?: string; fg?: string }) {
+  const id = selected;
+  const n = id ? nodes.get(id) : undefined;
+  if (!id || !n) return setStatus('Select a node first', true);
+  if (!(await sendOp({ op: 'colors', id, ...c, seq: ++seq }))) {
+    const el = els.get(id);
+    if (el) {
+      el.dataset.key = '';
+      renderNode(n);
+    }
+    return;
+  }
+  setStatus(c.bg === '' && c.fg === '' ? 'Default colours' : 'Colour saved (PS_BG / PS_FG)');
+}
+
+for (const input of colorInputs) {
+  const k = input.dataset.color as 'bg' | 'fg';
+  // live preview while picking; written to Org when the picker closes
+  input.addEventListener('input', () => {
+    const el = selected ? els.get(selected) : undefined;
+    if (!el) return;
+    if (k === 'bg') el.style.background = input.value;
+    else {
+      el.style.color = input.value;
+      el.classList.add('custom-fg');
+    }
+  });
+  input.addEventListener('change', () => setColors({ [k]: input.value }));
+}
 
 const keys: Record<string, string> = {
   ArrowRight: 'next', ' ': 'next', PageDown: 'next',
@@ -1689,8 +1761,8 @@ async function addLink(from: string, to: string) {
   const existing = src.links.includes(to);
   if (existing && !src.noedge.includes(to)) return setStatus('This link already exists');
   if (await sendOp({ op: 'link', id: from, target: to, seq: ++seq })) {
-    // Media nodes keep their single link as text; Emacs stores the edge in PZ_LINKS.
-    const where = src.media ? 'to the PZ_LINKS property' : 'to the text';
+    // Media nodes keep their single link as text; Emacs stores the edge in PS_LINKS.
+    const where = src.media ? 'to the PS_LINKS property' : 'to the text';
     setStatus(existing ? `The arrow to “${plainTitle(dst)}” is visible again` : `Link “${plainTitle(src)}” → “${plainTitle(dst)}” added ${where}`);
   }
 }
@@ -1821,11 +1893,11 @@ function arrangeTargets() {
     x += sz.w + gap;
   }
 
-  // A canvas title at a fixed place (PZ_TITLE_X / PZ_TITLE_Y) must not be
+  // A canvas title at a fixed place (PS_TITLE_X / PS_TITLE_Y) must not be
   // covered: move the whole layout below it. A title without a fixed place
   // puts itself above the nodes anyway.
-  const fixedX = Number.isFinite(num(settings.PZ_TITLE_X, NaN));
-  const fixedY = Number.isFinite(num(settings.PZ_TITLE_Y, NaN));
+  const fixedX = Number.isFinite(num(settings.PS_TITLE_X, NaN));
+  const fixedY = Number.isFinite(num(settings.PS_TITLE_Y, NaN));
   if (titleBox && (fixedX || fixedY)) {
     const dx = fixedX ? titleBox.x : 0;
     const dy = fixedY ? titleBox.y + titleBox.h + gap + best.H / 2 : 0;
@@ -1835,7 +1907,7 @@ function arrangeTargets() {
     }
   }
 
-  // World centres -> local PZ_X / PZ_Y relative to the parent's new place.
+  // World centres -> local PS_X / PS_Y relative to the parent's new place.
   const local = new Map<string, { x: number; y: number }>();
   for (const [id, p] of target) {
     const n = nodes.get(id)!;
@@ -1855,7 +1927,7 @@ async function arrange(ask = true, request?: number) {
     await saveEdit();
     if (editing) return;
   }
-  if (ask && !confirm('Arrange all nodes by hierarchy? This overwrites PZ_X / PZ_Y of every node (a single undo in Emacs reverts it).')) return;
+  if (ask && !confirm('Arrange all nodes by hierarchy? This overwrites PS_X / PS_Y of every node (a single undo in Emacs reverts it).')) return;
   arranging = true;
   // Sizes must be those of the nodes seen up close: wait for images, and
   // measure without the zoom-dependent classes (a far node hides its
@@ -1947,8 +2019,8 @@ function openEdgeMenu(edge: { kind: string; from: string; to: string }, x: numbe
     edge.kind === 'link'
       ? `<h4>${esc(plainTitle(a))} → ${esc(plainTitle(b))}</h4>
          <button data-do="goto">Go to target</button>
-         <button data-do="hide" title="The link stays in the text, the arrow is hidden (PZ_NOEDGE)">Hide arrow</button>
-         <button data-do="remove" class="danger" title="The link in the text becomes plain text and is removed from PZ_LINKS">Remove link</button>
+         <button data-do="hide" title="The link stays in the text, the arrow is hidden (PS_NOEDGE)">Hide arrow</button>
+         <button data-do="remove" class="danger" title="The link in the text becomes plain text and is removed from PS_LINKS">Remove link</button>
          <div class="label">Arrow style from “${esc(plainTitle(a))}”</div>
          <div class="row">${styles
            .map(([k, l]) => `<button data-do="style" data-style="${k}" class="${k === style ? 'on' : ''}">${l}</button>`)
@@ -1972,7 +2044,7 @@ function openEdgeMenu(edge: { kind: string; from: string; to: string }, x: numbe
       case 'hide':
       case 'remove':
         if (await sendOp({ op: 'unlink', id: edge.from, target: edge.to, how: btn.dataset.do, seq: ++seq }))
-          setStatus(btn.dataset.do === 'hide' ? 'Arrow hidden (PZ_NOEDGE)' : 'Link removed');
+          setStatus(btn.dataset.do === 'hide' ? 'Arrow hidden (PS_NOEDGE)' : 'Link removed');
         break;
       case 'style':
         await sendOp({ op: 'style', id: edge.from, style: btn.dataset.style, seq: ++seq });

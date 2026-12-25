@@ -9,13 +9,13 @@
 ;; Every Org heading is a node on an infinite, zoomable canvas shown in
 ;; the browser.  Node parameters live in the heading's PROPERTIES drawer:
 ;;
-;;   PZ_X, PZ_Y     position relative to the parent node (local units)
-;;   PZ_SCALE       scale relative to the parent (default 1)
-;;   PZ_ROT         rotation in degrees relative to the parent (default 0)
-;;   PZ_W, PZ_H     node width / minimal height in local pixels
-;;   PZ_TYPE        override the detected type (text, image, video, frame ...)
-;;   PZ_EDGE_STYLE  style of edges drawn from this node's links
-;;   PZ_NOEDGE      space separated IDs whose links draw no edge
+;;   PS_X, PS_Y     position relative to the parent node (local units)
+;;   PS_SCALE       scale relative to the parent (default 1)
+;;   PS_ROT         rotation in degrees relative to the parent (default 0)
+;;   PS_W, PS_H     node width / minimal height in local pixels
+;;   PS_TYPE        override the detected type (text, image, video, frame ...)
+;;   PS_EDGE_STYLE  style of edges drawn from this node's links
+;;   PS_NOEDGE      space separated IDs whose links draw no edge
 ;;
 ;; Sub-headings are connected to their parent with a cable.  Links of the
 ;; form [[id:...]] in a node's text are drawn as edges.  Tags: :frame:,
@@ -29,7 +29,7 @@
 ;; Usage: in an Org buffer run M-x org-presi-mode.
 ;; M-x org-presi-board covers the presentation with a blank board you
 ;; write on from the minibuffer (C-k . returns).  M-x org-presi-set-theme
-;; and M-x org-presi-cycle-theme change PZ_THEME.
+;; and M-x org-presi-cycle-theme change PS_THEME.
 
 ;;; Code:
 
@@ -342,12 +342,47 @@ Uses its own profile, so it works while your normal Firefox is open."
           (or org-html-inline-image-rules
               '(("file" . "\\.png\\'") ("http" . "\\.png\\'") ("https" . "\\.png\\'")))))
 
+(defun org-presi--link-player (link)
+  "(KIND . SRC) when LINK is a video played in the text.
+KIND is \"youtube\" or \"vimeo\" (SRC is the video ID) for a link without
+a description.  An [[mpv:…]] link (meant for mpv in Emacs) is played here
+too, even with a description: YouTube, Vimeo or a video file (KIND
+\"video\", SRC its URL)."
+  (let* ((raw (or (org-element-property :raw-link link) ""))
+         ;; without an mpv link type defined, Org parses it as a fuzzy link
+         (mpv (string-prefix-p "mpv:" raw)))
+    (and (or (null (org-element-contents link)) mpv)
+         (or mpv (member (org-element-property :type link) '("http" "https")))
+         (let ((m (org-presi--media (concat "[[" raw "]]"))))
+           (and (member (car m) (if mpv '("youtube" "vimeo" "video") '("youtube" "vimeo")))
+                m)))))
+
+(defun org-presi--player-html (player width)
+  "HTML of a PLAYER (KIND . SRC) in the text, WIDTH or nil.
+See `org-presi--link-player'.  YouTube and Vimeo get the same markup as a
+media node: a thumbnail the browser replaces with the player on click."
+  (let ((id (org-html-encode-plain-text (cdr player)))
+        (style (if (and width (string-match "\\`[0-9.]+\\(px\\|%\\|em\\)?\\'" width))
+                   (format "width:%s%s" width (if (match-string 1 width) "" "px"))
+                 "")))
+    (if (equal (car player) "video")
+        (format "<video controls preload=\"metadata\" playsinline src=\"%s\"%s></video>"
+                id (if (string-empty-p style) "" (format " style=\"%s\"" style)))
+      (format "<span class=\"embed\" data-kind=\"%s\" data-src=\"%s\" style=\"background-image:url(%s)%s\"><button class=\"play\" aria-label=\"Play\">▶</button></span>"
+              (car player) id
+              (if (equal (car player) "youtube")
+                  (format "https://img.youtube.com/vi/%s/hqdefault.jpg" id)
+                (format "https://vumbnail.com/%s.jpg" id))
+              (if (string-empty-p style) "" (concat ";" style))))))
+
 (defun org-presi--resizable-media-p (link rules)
   "Non-nil if LINK is a picture or video alone in its paragraph.
-Its width is then set with #+ATTR_HTML on that paragraph.  RULES are
-the inline media rules (see `org-presi--inline-media-rules')."
-  (and (null (org-element-contents link))
-       (org-export-inline-image-p link rules)
+Videos include YouTube and Vimeo.  Its width is then set with
+#+ATTR_HTML on that paragraph.  RULES are the inline media rules (see
+`org-presi--inline-media-rules')."
+  (and (or (and (null (org-element-contents link))
+                (org-export-inline-image-p link rules))
+           (org-presi--link-player link))
        (let ((par (org-element-parent link)))
          (and (eq (org-element-type par) 'paragraph)
               (cl-every (lambda (c) (or (eq c link) (and (stringp c) (string-blank-p c))))
@@ -357,8 +392,16 @@ the inline media rules (see `org-presi--inline-media-rules')."
   "Like `org-html-link', but videos become <video> elements.
 Pictures and videos alone in their paragraph are numbered in
 data-pz-media, so the browser can resize them (see the \"media-size\" op)."
-  (let ((html (org-html-link link desc info))
-        (path (or (org-element-property :path link) "")))
+  (let* ((player (and (org-presi--resizable-media-p
+                        link (plist-get info :html-inline-image-rules))
+                       (org-presi--link-player link)))
+         (html (if player
+                   (org-presi--player-html
+                    player (plist-get (org-export-read-attribute
+                                       :attr_html (org-element-parent link))
+                                      :width))
+                 (org-html-link link desc info)))
+         (path (or (org-element-property :path link) "")))
     (when (and (string-prefix-p "<img" html)
                (let ((case-fold-search t)) (string-match-p org-presi--video-re path)))
       (setq html (concat "<video controls preload=\"metadata\" playsinline"
@@ -366,7 +409,7 @@ data-pz-media, so the browser can resize them (see the \"media-size\" op)."
     (if (and org-presi--media-index
              (org-presi--resizable-media-p link (plist-get info :html-inline-image-rules)))
         (let ((i (cl-incf org-presi--media-index)))
-          (if (string-match "\\`<\\(img\\|video\\)" html)
+          (if (string-match "\\`<\\(img\\|video\\|span\\)" html)
               (replace-match (format "<\\1 data-pz-media=\"%d\"" i) t nil html)
             html))
       html)))
@@ -662,7 +705,7 @@ IDs to titles.  Return (NODES . NOTES), NODES in order; each node carries
                    (elink (org-presi--embed-link body))
                    (target (and elink (org-presi--embed-resolve elink)))
                    (media (and (not target) (org-presi--media body)))
-                   (type (or (cdr (assoc "PZ_TYPE" props))
+                   (type (or (cdr (assoc "PS_TYPE" props))
                              (and (member "frame" tags) "frame")
                              (and target "embed")
                              (car media)
@@ -670,12 +713,12 @@ IDs to titles.  Return (NODES . NOTES), NODES in order; each node carries
                    (node (list :id id :parent (or parent :null) :level level
                                :order (cl-incf (car order)) :title title
                                :tags (vconcat tags)
-                               :x (org-presi--num props "PZ_X")
-                               :y (org-presi--num props "PZ_Y")
-                               :scale (org-presi--num props "PZ_SCALE")
-                               :rot (org-presi--num props "PZ_ROT")
-                               :w (org-presi--num props "PZ_W")
-                               :h (org-presi--num props "PZ_H")
+                               :x (org-presi--num props "PS_X")
+                               :y (org-presi--num props "PS_Y")
+                               :scale (org-presi--num props "PS_SCALE")
+                               :rot (org-presi--num props "PS_ROT")
+                               :w (org-presi--num props "PS_W")
+                               :h (org-presi--num props "PS_H")
                                :type type
                                :media (cond ((null media) :null)
                                             ((equal (car media) "web") (org-presi--web-media (cdr media)))
@@ -687,10 +730,12 @@ IDs to titles.  Return (NODES . NOTES), NODES in order; each node carries
                                :base base
                                :links (vconcat (cl-remove-duplicates
                                                 (append (org-presi--links body)
-                                                        (split-string (or (cdr (assoc "PZ_LINKS" props)) "")))
+                                                        (split-string (or (cdr (assoc "PS_LINKS" props)) "")))
                                                 :test #'equal :from-end t))
-                               :noedge (vconcat (split-string (or (cdr (assoc "PZ_NOEDGE" props)) "")))
-                               :edgeStyle (or (cdr (assoc "PZ_EDGE_STYLE" props)) :null)
+                               :noedge (vconcat (split-string (or (cdr (assoc "PS_NOEDGE" props)) "")))
+                               :edgeStyle (or (cdr (assoc "PS_EDGE_STYLE" props)) :null)
+                               :bg (or (cdr (assoc "PS_BG" props)) :null)
+                               :fg (or (cdr (assoc "PS_FG" props)) :null)
                                :line (line-number-at-pos))))
               (puthash raw-id title titles)
               (when prefix
@@ -780,8 +825,8 @@ IDs to titles.  Return (NODES . NOTES), NODES in order; each node carries
 
 (defun org-presi--settings ()
   "Presentation-wide settings from the lines before the first heading.
-Both `#+PROPERTY: PZ_BG #1e2230' and `#+PZ_BG: #1e2230' are accepted.
-Returns a hash table mapping upper-case names (\"PZ_BG\") to strings."
+Both `#+PROPERTY: PS_BG #1e2230' and `#+PS_BG: #1e2230' are accepted.
+Returns a hash table mapping upper-case names (\"PS_BG\") to strings."
   (let ((h (make-hash-table :test 'equal))
         (case-fold-search t))
     (org-with-wide-buffer
@@ -790,8 +835,8 @@ Returns a hash table mapping upper-case names (\"PZ_BG\") to strings."
                     (if (org-at-heading-p) (point)
                       (outline-next-heading) (point)))))
        (while (re-search-forward
-               (concat "^[ \t]*#\\+\\(?:property:[ \t]+\\(pz_[a-z0-9_]+\\)"
-                       "\\|\\(pz_[a-z0-9_]+\\):\\)[ \t]*\\(.*?\\)[ \t]*$")
+               (concat "^[ \t]*#\\+\\(?:property:[ \t]+\\(ps_[a-z0-9_]+\\)"
+                       "\\|\\(ps_[a-z0-9_]+\\):\\)[ \t]*\\(.*?\\)[ \t]*$")
                limit t)
          (puthash (upcase (or (match-string-no-properties 1)
                               (match-string-no-properties 2)))
@@ -897,9 +942,9 @@ Returns a hash table mapping upper-case names (\"PZ_BG\") to strings."
          (org-with-wide-buffer
           (unless (org-presi--goto-id id) (error "Unknown node %s" id))
           (when (string-prefix-p "@" id) (org-id-get-create))
-          (pcase-dolist (`(,key . ,prop) '((:x . "PZ_X") (:y . "PZ_Y")
-                                           (:scale . "PZ_SCALE") (:rot . "PZ_ROT")
-                                           (:w . "PZ_W") (:h . "PZ_H")))
+          (pcase-dolist (`(,key . ,prop) '((:x . "PS_X") (:y . "PS_Y")
+                                           (:scale . "PS_SCALE") (:rot . "PS_ROT")
+                                           (:w . "PS_W") (:h . "PS_H")))
             (let ((v (plist-get op key)))
               (when (numberp v)
                 (let ((s (org-presi--fmt v)))
@@ -946,7 +991,20 @@ Returns a hash table mapping upper-case names (\"PZ_BG\") to strings."
           (unless (org-presi--goto-id id) (error "Unknown node %s" id))
           (let ((style (plist-get op :style)))
             (unless (member style '("arrow" "dashed" "curve" "line")) (error "Unknown style %s" style))
-            (org-entry-put nil "PZ_EDGE_STYLE" style))))
+            (org-entry-put nil "PS_EDGE_STYLE" style))))
+        ("colors"
+         ;; PS_BG / PS_FG of a node; an empty string removes the property
+         (org-with-wide-buffer
+          (unless (org-presi--goto-id id) (error "Unknown node %s" id))
+          (pcase-dolist (`(,key . ,prop) '((:bg . "PS_BG") (:fg . "PS_FG")))
+            (let ((v (plist-get op key)))
+              (when (stringp v)
+                (setq v (string-trim v))
+                (cond ((string-empty-p v) (org-entry-delete nil prop))
+                      ((string-match-p "\\`[#a-zA-Z0-9(),.%/ -]+\\'" v)
+                       (unless (equal v (org-entry-get nil prop))
+                         (org-entry-put nil prop v)))
+                      (t (error "Invalid color %s" v))))))))
         ("tag"
          (org-with-wide-buffer
           (unless (org-presi--goto-id id) (error "Unknown node %s" id))
@@ -964,7 +1022,7 @@ Returns a hash table mapping upper-case names (\"PZ_BG\") to strings."
         (_ (error "Unknown operation %S" kind))))))
 
 (defun org-presi--apply-layout (positions)
-  "Write PZ_X / PZ_Y from POSITIONS, a sequence of plists (:id :x :y).
+  "Write PS_X / PS_Y from POSITIONS, a sequence of plists (:id :x :y).
 All changes form one undo step."
   (let ((group (prepare-change-group)))
     (activate-change-group group)
@@ -981,7 +1039,7 @@ All changes form one undo step."
                   (goto-char m)
                   (when (string-prefix-p "@" (if (org-presi--embedded-p id) (org-presi--inner-id id) id))
                     (org-id-get-create))
-                  (pcase-dolist (`(,key . ,prop) '((:x . "PZ_X") (:y . "PZ_Y")))
+                  (pcase-dolist (`(,key . ,prop) '((:x . "PS_X") (:y . "PS_Y")))
                     (let ((v (plist-get p key)))
                       (when (numberp v)
                         (let ((s (org-presi--fmt v)))
@@ -995,7 +1053,7 @@ All changes form one undo step."
   "Lay out all nodes of the presentation as a tree without overlaps.
 Every node is placed above its children, the children in a row below
 it in Org order.  The browser computes it (it knows the sizes of the
-nodes) and writes PZ_X / PZ_Y of all nodes back; one `undo' reverts it."
+nodes) and writes PS_X / PS_Y of all nodes back; one `undo' reverts it."
   (interactive)
   (unless org-presi--clients
     (user-error "No browser is connected (M-x org-presi-mode)"))
@@ -1006,28 +1064,28 @@ nodes) and writes PZ_X / PZ_Y of all nodes back; one `undo' reverts it."
   (message "org-presi: arranging nodes…"))
 
 (defun org-presi--noedge-set (target hide)
-  "Add (HIDE non-nil) or remove TARGET in PZ_NOEDGE of the heading at point."
-  (let* ((ids (split-string (or (org-entry-get nil "PZ_NOEDGE") "")))
+  "Add (HIDE non-nil) or remove TARGET in PS_NOEDGE of the heading at point."
+  (let* ((ids (split-string (or (org-entry-get nil "PS_NOEDGE") "")))
          (ids (if hide (cl-adjoin target ids :test #'equal) (remove target ids))))
-    (if ids (org-entry-put nil "PZ_NOEDGE" (string-join ids " "))
-      (org-entry-delete nil "PZ_NOEDGE"))))
+    (if ids (org-entry-put nil "PS_NOEDGE" (string-join ids " "))
+      (org-entry-delete nil "PS_NOEDGE"))))
 
 (defun org-presi--prop-links ()
-  "IDs in the PZ_LINKS property of the heading at point."
-  (split-string (or (org-entry-get nil "PZ_LINKS") "")))
+  "IDs in the PS_LINKS property of the heading at point."
+  (split-string (or (org-entry-get nil "PS_LINKS") "")))
 
 (defun org-presi--prop-links-set (target add)
-  "Add (ADD non-nil) or remove TARGET in PZ_LINKS of the heading at point."
+  "Add (ADD non-nil) or remove TARGET in PS_LINKS of the heading at point."
   (let* ((ids (remove target (org-presi--prop-links)))
          (ids (if add (append ids (list target)) ids)))
-    (if ids (org-entry-put nil "PZ_LINKS" (string-join ids " "))
-      (when (org-entry-get nil "PZ_LINKS") (org-entry-delete nil "PZ_LINKS")))))
+    (if ids (org-entry-put nil "PS_LINKS" (string-join ids " "))
+      (when (org-entry-get nil "PS_LINKS") (org-entry-delete nil "PS_LINKS")))))
 
 (defun org-presi--add-link (id target)
   "Link node ID to node TARGET.
 A text node gets the link at the end of its text.  The text of a media
 node (image, video, PDF, web page) must stay a single link, so there the
-link goes to the PZ_LINKS property.  When the link exists already but its
+link goes to the PS_LINKS property.  When the link exists already but its
 edge is hidden, show it again."
   (unless (stringp target) (error "Missing target"))
   (unless (org-presi--goto-id target) (error "Unknown node %s" target))
@@ -1123,7 +1181,7 @@ The new position, scale and rotation in OP are written to the moved heading."
               (replace-match (make-string (max 1 (+ (length (match-string 1)) delta)) ?*) t t nil 1)))
           (set-marker stop nil))
         (goto-char at)))
-    (pcase-dolist (`(,key . ,prop) '((:x . "PZ_X") (:y . "PZ_Y") (:scale . "PZ_SCALE") (:rot . "PZ_ROT")))
+    (pcase-dolist (`(,key . ,prop) '((:x . "PS_X") (:y . "PS_Y") (:scale . "PS_SCALE") (:rot . "PS_ROT")))
       (let ((v (plist-get op key)))
         (cond ((numberp v) (org-entry-put nil prop (org-presi--fmt v)))
               ((and (eq key :scale) (plist-member op :scale)) (org-entry-delete nil prop))
@@ -1154,7 +1212,7 @@ neither (new top-level heading at the end of the buffer)."
     (insert (make-string level ?*) " " title "\n")
     (forward-line -1)
     (org-entry-put nil "ID" id)
-    (pcase-dolist (`(,key . ,prop) '((:x . "PZ_X") (:y . "PZ_Y") (:scale . "PZ_SCALE")))
+    (pcase-dolist (`(,key . ,prop) '((:x . "PS_X") (:y . "PS_Y") (:scale . "PS_SCALE")))
       (let ((v (plist-get op key)))
         (when (numberp v) (org-entry-put nil prop (org-presi--fmt v)))))))
 
@@ -1434,7 +1492,7 @@ Speaker notes (:notes: and below) are left out."
 Interactively TARGET is chosen with completion from all headings.  The
 link is drawn as an edge in the presentation: in a text node it is
 appended to the text, in a media node (image, video, PDF, web page)
-it goes to the PZ_LINKS property."
+it goes to the PS_LINKS property."
   (interactive
    (progn
      (unless (derived-mode-p 'org-mode) (user-error "Not an Org buffer"))
@@ -1468,15 +1526,15 @@ it goes to the PZ_LINKS property."
         (t (user-error "Not an Org buffer and org-presi is not running"))))
 
 (defun org-presi-current-theme ()
-  "Theme of the current presentation (PZ_THEME), \"paper\" when unset."
+  "Theme of the current presentation (PS_THEME), \"paper\" when unset."
   (with-current-buffer (org-presi--theme-buffer)
-    (let ((v (gethash "PZ_THEME" (org-presi--settings))))
+    (let ((v (gethash "PS_THEME" (org-presi--settings))))
       (if (or (null v) (string-empty-p v)) "paper" (downcase v)))))
 
 ;;;###autoload
 (defun org-presi-set-theme (theme)
   "Set the theme of the presentation to THEME.
-Rewrites the PZ_THEME line in the file header (or adds `#+PZ_THEME:'
+Rewrites the PS_THEME line in the file header (or adds `#+PS_THEME:'
 after the header keywords); the browser switches at once.  Like every
 change it only modifies the buffer, saving is up to you."
   (interactive
@@ -1489,7 +1547,7 @@ change it only modifies the buffer, saving is up to you."
                     (if (org-at-heading-p) (point) (outline-next-heading) (point))))
            (case-fold-search t))
        (if (re-search-forward
-            "^[ \t]*#\\+\\(?:property:[ \t]+pz_theme[ \t]\\|pz_theme:\\)[ \t]*\\(.*?\\)[ \t]*$"
+            "^[ \t]*#\\+\\(?:property:[ \t]+ps_theme[ \t]\\|ps_theme:\\)[ \t]*\\(.*?\\)[ \t]*$"
             limit t)
            (unless (equal (match-string 1) theme)
              (replace-match theme t t nil 1))
@@ -1502,7 +1560,7 @@ change it only modifies the buffer, saving is up to you."
            (cond ((= pos (point-min)))
                  ((eobp) (insert "\n"))
                  (t (forward-line 1)))
-           (insert "#+PZ_THEME: " theme "\n"))))))
+           (insert "#+PS_THEME: " theme "\n"))))))
   (message "org-presi: theme %s" theme))
 
 ;;;###autoload
@@ -1640,6 +1698,36 @@ Interactively, a prefix argument goes backward."
   "Turn the mode off when the presented buffer dies."
   (org-presi-mode -1))
 
+(defconst org-presi--old-names-re
+  "^\\([ \t]*\\(?::\\|#\\+\\(?:property:[ \t]+\\)?\\)\\)\\(pz_\\)[a-z0-9_]+"
+  "Properties and settings with the old PS_ prefix (now PS_).")
+
+(defun org-presi--old-names-p ()
+  "Non-nil if the buffer still uses PS_* properties or settings."
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char (point-min))
+      (let ((case-fold-search t))
+        (re-search-forward org-presi--old-names-re nil t)))))
+
+;;;###autoload
+(defun org-presi-migrate-properties ()
+  "Rename the old PS_* properties and settings of the buffer to PS_*.
+Covers :PS_X: and the like in property drawers, #+PROPERTY: PS_… and
+#+PS_…: lines.  Only the buffer changes; save it yourself."
+  (interactive)
+  (let ((n 0))
+    (save-excursion
+      (save-restriction
+        (widen)
+        (goto-char (point-min))
+        (let ((case-fold-search t))
+          (while (re-search-forward org-presi--old-names-re nil t)
+            (replace-match (if (equal (match-string 2) "pz_") "ps_" "PS_") t t nil 2)
+            (cl-incf n)))))
+    (message "org-presi: %d PS_* name%s renamed to PS_*" n (if (= n 1) "" "s"))))
+
 ;;;###autoload
 (define-minor-mode org-presi-mode
   "Present the current Org buffer as a zoomable canvas in the browser."
@@ -1660,7 +1748,10 @@ Interactively, a prefix argument goes backward."
         (org-presi--start-server)
         (org-presi--schedule-broadcast)
         (when org-presi-open-browser (browse-url (org-presi-url)))
-        (message "org-presi: %s" (org-presi-url)))
+        (if (org-presi--old-names-p)
+            (message "org-presi: %s – this file uses the old PS_* names, run M-x org-presi-migrate-properties"
+                     (org-presi-url))
+          (message "org-presi: %s" (org-presi-url))))
     (remove-hook 'after-change-functions #'org-presi--schedule-broadcast t)
     (org-presi--embed-unwatch)
     (remove-hook 'post-command-hook #'org-presi--post-command t)

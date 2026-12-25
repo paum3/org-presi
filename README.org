@@ -25,14 +25,14 @@ Try =examples/demo.org=.
 * Node properties (PROPERTIES)
 | Property        | Meaning                                                    |
 |-----------------+------------------------------------------------------------|
-| =PZ_X=, =PZ_Y=  | position relative to the parent                            |
-| =PZ_SCALE=      | scale relative to the parent (default 1)                   |
-| =PZ_ROT=        | rotation in degrees relative to the parent                 |
-| =PZ_W=, =PZ_H=  | node width / minimal height                                |
-| =PZ_TYPE=       | forced type (text, image, video, youtube, vimeo, frame)    |
-| =PZ_EDGE_STYLE= | style of arrows from links: arrow, dashed, curve, line     |
-| =PZ_NOEDGE=     | space-separated IDs to which no arrow is drawn             |
-| =PZ_LINKS=      | space-separated IDs an arrow points to (outside the text)  |
+| =PS_X=, =PS_Y=  | position relative to the parent                            |
+| =PS_SCALE=      | scale relative to the parent (default 1)                   |
+| =PS_ROT=        | rotation in degrees relative to the parent                 |
+| =PS_W=, =PS_H=  | node width / minimal height                                |
+| =PS_TYPE=       | forced type (text, image, video, youtube, vimeo, frame)    |
+| =PS_EDGE_STYLE= | style of arrows from links: arrow, dashed, curve, line     |
+| =PS_NOEDGE=     | space-separated IDs to which no arrow is drawn             |
+| =PS_LINKS=      | space-separated IDs an arrow points to (outside the text)  |
 
 Nodes without a position are placed automatically. A node without an
 =ID= gets one on its first edit from the browser.
@@ -63,7 +63,7 @@ In edit mode:
 A new node immediately gets an =ID= and a position in =PROPERTIES= and
 opens in the editor with its title selected (=Enter= moves the cursor to
 the text). It is placed so that it does not overlap other nodes, and when
-zoomed out it gets a =PZ_SCALE= so that it has a reasonable size.
+zoomed out it gets a =PS_SCALE= so that it has a reasonable size.
 Deleting can be undone in Emacs with =undo=.
 
 * Links and moving under another parent
@@ -73,20 +73,20 @@ Deleting can be undone in Emacs with =undo=.
   target gets an =ID= if it has none). If the link already exists but its
   arrow is hidden, the arrow is shown again.
   From a media node (image, video, PDF, web) the target is written to the
-  =PZ_LINKS= property, because its text must remain a single link.
+  =PS_LINKS= property, because its text must remain a single link.
   From Emacs: =M-x org-presi-link= (target with completion).
 - *Clicking an arrow* opens a menu:
   - /Go to target/
-  - /Hide arrow/: the link stays in the text, the target is added to =PZ_NOEDGE=
-  - /Remove link/: removes the target from =PZ_LINKS=; a link on a line of its own is deleted,
+  - /Hide arrow/: the link stays in the text, the target is added to =PS_NOEDGE=
+  - /Remove link/: removes the target from =PS_LINKS=; a link on a line of its own is deleted,
     a link inside a sentence becomes plain text
-  - /Arrow style from the node/: =PZ_EDGE_STYLE= (arrow, dashed, curve, line)
+  - /Arrow style from the node/: =PS_EDGE_STYLE= (arrow, dashed, curve, line)
 - *Clicking a cable* (parent → sub-heading): /Hide cable/ adds the =:nocable:= tag.
 - *Moving under another parent:* drag a node with =Shift= held and drop it
   on the new parent node (highlighted in green) or on an empty canvas
   (top-level heading). The whole subtree is moved to the end of the new
-  parent in the Org file, heading levels are adjusted, and =PZ_X=, =PZ_Y=,
-  =PZ_SCALE=, =PZ_ROT= are recomputed so that the node stays on the canvas
+  parent in the Org file, heading levels are adjusted, and =PS_X=, =PS_Y=,
+  =PS_SCALE=, =PS_ROT= are recomputed so that the node stays on the canvas
   where you dropped it. Without =Shift= the node is only moved.
 
 * Editing text (WYSIWYG)
