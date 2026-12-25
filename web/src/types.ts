@@ -16,7 +16,10 @@ export interface PNode {
   parent: string | null;
   level: number;
   order: number;
+  /** Exact Org text of the heading (for the editor). */
   title: string;
+  /** The heading exported to HTML (emphasis, links, LaTeX). */
+  titleHtml?: string;
   tags: string[];
   x: number | null;
   y: number | null;

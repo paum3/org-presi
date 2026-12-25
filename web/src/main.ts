@@ -129,13 +129,25 @@ function halfSize(id: string) {
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
+/** The heading as HTML: Org emphasis, links and LaTeX rendered by Emacs. */
+const titleHtml = (n: PNode) => n.titleHtml ?? esc(n.title);
+
+/** The heading as plain text, without Org markup (for messages and lists). */
+function plainTitle(n: PNode | undefined): string {
+  if (!n) return '';
+  if (!n.titleHtml) return n.title;
+  const t = document.createElement('template');
+  t.innerHTML = n.titleHtml;
+  return (t.content.textContent ?? n.title).replace(/\s+/g, ' ').trim();
+}
+
 function mediaHtml(n: PNode): string | null {
   const m = n.media;
   if (!m) return null;
   const src = esc(m.src);
   switch (m.kind) {
     case 'image':
-      return `<img src="${src}" alt="${esc(n.title)}" draggable="false">`;
+      return `<img src="${src}" alt="${esc(plainTitle(n))}" draggable="false">`;
     case 'video':
       return `<video src="${src}" controls preload="metadata"></video>`;
     case 'youtube':
@@ -202,13 +214,15 @@ function renderNode(n: PNode) {
     resizeObserver.observe(el);
   }
   const so = sizeOverrides.get(n.id);
-  const key = JSON.stringify([n.title, n.type, n.media, n.html, n.tags, n.w, n.h, so?.w, so?.h, n.ext, n.embed]);
+  const key = JSON.stringify([n.title, n.titleHtml, n.type, n.media, n.html, n.tags, n.w, n.h, so?.w, so?.h, n.ext, n.embed]);
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   el.dataset.base = ['node', `type-${n.type}`, ...(n.ext ? ['ext'] : []), ...n.tags.map((t) => `tag-${t}`)].join(' ');
   el.className = el.dataset.base;
   setNodeSize(el, so?.w ?? defaultWidth(n), so ? so.h : n.h);
-  el.querySelector('.title')!.textContent = n.title;
+  const titleEl = el.querySelector('.title') as HTMLElement;
+  titleEl.innerHTML = titleHtml(n);
+  renderMath(titleEl);
   const body = el.querySelector('.body') as HTMLElement;
   body.innerHTML = (mediaHtml(n) ?? n.html) + embedLabel(n);
   const pdf = body.querySelector<HTMLElement>('.pdf');
@@ -708,7 +722,7 @@ function updateChrome() {
   notesPanel.hidden = !opts.notes;
   if (opts.notes) {
     notesPanel.innerHTML = n
-      ? `<h3>${esc(n.title)}</h3>${n.notes || '<p class="muted">No notes.</p>'}`
+      ? `<h3>${titleHtml(n)}</h3>${n.notes || '<p class="muted">No notes.</p>'}`
       : '<p class="muted">Select a node.</p>';
     renderMath(notesPanel);
   }
@@ -1060,7 +1074,7 @@ viewport.addEventListener('pointermove', (e) => {
       const target = nodeAt(e.clientX, e.clientY, descendants(drag.nodeId));
       drag.reparent = target;
       setDropTarget(target);
-      setStatus(target ? `Release: move under “${nodes.get(target)?.title}”` : 'Release: move to the top level');
+      setStatus(target ? `Release: move under “${plainTitle(nodes.get(target))}”` : 'Release: move to the top level');
     } else if (drag.reparent !== undefined) {
       drag.reparent = undefined;
       setDropTarget(null);
@@ -1534,12 +1548,12 @@ async function deleteSelected() {
     [...nodes.values()].filter((m) => m.parent === id).reduce((a, m) => a + 1 + count(m.id), 0);
   const sub = count(n.id);
   const msg = sub
-    ? `Delete “${n.title}” with its ${sub} sub-heading${sub === 1 ? '' : 's'}? (Undo in Emacs reverts it.)`
-    : `Delete “${n.title}”? (Undo in Emacs reverts it.)`;
+    ? `Delete “${plainTitle(n)}” with its ${sub} sub-heading${sub === 1 ? '' : 's'}? (Undo in Emacs reverts it.)`
+    : `Delete “${plainTitle(n)}”? (Undo in Emacs reverts it.)`;
   if (!confirm(msg)) return;
   if (await sendOp({ op: 'delete', id: n.id, base: n.title, seq: ++seq })) {
     selected = n.parent;
-    setStatus(`Deleted: ${n.title}`);
+    setStatus(`Deleted: ${plainTitle(n)}`);
   }
 }
 
@@ -1555,7 +1569,7 @@ async function addLink(from: string, to: string) {
   if (await sendOp({ op: 'link', id: from, target: to, seq: ++seq })) {
     // Media nodes keep their single link as text; Emacs stores the edge in PZ_LINKS.
     const where = src.media ? 'to the PZ_LINKS property' : 'to the text';
-    setStatus(existing ? `The arrow to “${dst.title}” is visible again` : `Link “${src.title}” → “${dst.title}” added ${where}`);
+    setStatus(existing ? `The arrow to “${plainTitle(dst)}” is visible again` : `Link “${plainTitle(src)}” → “${plainTitle(dst)}” added ${where}`);
   }
 }
 
@@ -1788,7 +1802,7 @@ async function moveNode(id: string, parent: string | null) {
     rot: Math.abs(rot) < 0.05 ? null : round(rot),
   });
   if (ok) {
-    setStatus(parent ? `“${n.title}” moved under “${nodes.get(parent)?.title}”` : `“${n.title}” is now at the top level`);
+    setStatus(parent ? `“${plainTitle(n)}” moved under “${plainTitle(nodes.get(parent))}”` : `“${plainTitle(n)}” is now at the top level`);
   } else if (overrides.get(id) === o) {
     overrides.delete(id);
     layout();
@@ -1809,15 +1823,15 @@ function openEdgeMenu(edge: { kind: string; from: string; to: string }, x: numbe
   const styles: [string, string][] = [['arrow', '→ arrow'], ['dashed', '⇢ dashed'], ['curve', '⌒ curve'], ['line', '— line']];
   edgeMenu.innerHTML =
     edge.kind === 'link'
-      ? `<h4>${esc(a.title)} → ${esc(b.title)}</h4>
+      ? `<h4>${esc(plainTitle(a))} → ${esc(plainTitle(b))}</h4>
          <button data-do="goto">Go to target</button>
          <button data-do="hide" title="The link stays in the text, the arrow is hidden (PZ_NOEDGE)">Hide arrow</button>
          <button data-do="remove" class="danger" title="The link in the text becomes plain text and is removed from PZ_LINKS">Remove link</button>
-         <div class="label">Arrow style from “${esc(a.title)}”</div>
+         <div class="label">Arrow style from “${esc(plainTitle(a))}”</div>
          <div class="row">${styles
            .map(([k, l]) => `<button data-do="style" data-style="${k}" class="${k === style ? 'on' : ''}">${l}</button>`)
            .join('')}</div>`
-      : `<h4>Cable: ${esc(a.title)} → ${esc(b.title)}</h4>
+      : `<h4>Cable: ${esc(plainTitle(a))} → ${esc(plainTitle(b))}</h4>
          <button data-do="goto">Go to sub-heading</button>
          <button data-do="nocable" title="Adds the :nocable: tag">Hide cable</button>`;
   edgeMenu.style.left = `${Math.min(x, window.innerWidth - 280)}px`;
@@ -1869,6 +1883,7 @@ function startEdit(id: string, selectTitle = false) {
   const titleEl = el.querySelector('.title') as HTMLElement;
   body.innerHTML = '';
   const ed = createOrgEditor(body, n.body ?? '', updateFormatBar);
+  titleEl.textContent = n.title; // edit the Org text, not the rendered HTML
   titleEl.contentEditable = 'plaintext-only';
   titleEl.spellcheck = false;
   el.classList.add('editing');
@@ -2018,7 +2033,7 @@ function openLinkPop() {
   const list = linkPop.querySelector('datalist')!;
   list.innerHTML = [...nodes.values()]
     .filter((n) => !n.id.startsWith('@'))
-    .map((n) => `<option value="id:${esc(n.id)}">${esc(n.title)}</option>`)
+    .map((n) => `<option value="id:${esc(n.id)}">${esc(plainTitle(n))}</option>`)
     .join('');
   const input = linkPop.elements.namedItem('href') as HTMLInputElement;
   input.value = editing.ed.editor.getAttributes('link').href ?? '';
@@ -2040,7 +2055,7 @@ linkPop.addEventListener('submit', (e) => {
   const chain = editing.ed.editor.chain().focus().extendMarkRange('link');
   if (!href) chain.unsetLink().run();
   else if (editing.ed.editor.state.selection.empty && !editing.ed.editor.isActive('link')) {
-    const title = href.startsWith('id:') ? nodes.get(href.slice(3))?.title : undefined;
+    const title = href.startsWith('id:') ? plainTitle(nodes.get(href.slice(3))) || undefined : undefined;
     chain.insertContent({ type: 'text', text: title ?? href, marks: [{ type: 'link', attrs: { href } }] }).run();
   } else chain.setLink({ href }).run();
   closeLinkPop();
