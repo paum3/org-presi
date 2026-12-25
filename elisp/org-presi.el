@@ -359,6 +359,15 @@ ID links become in-presentation links; TITLES maps IDs to titles."
                      (org-html-encode-plain-text (error-message-string err))
                      (org-html-encode-plain-text body))))))
 
+(defun org-presi--title-html (title titles)
+  "HTML of the heading TITLE: its emphasis, links and LaTeX rendered.
+TITLES maps IDs to titles.  When TITLE does not export as a single
+paragraph (it looks like a list item, say), it is shown as plain text."
+  (let ((html (string-trim (org-presi--html title titles))))
+    (if (string-match "\\`<p>\\(\\(?:.\\|\n\\)*?\\)</p>\\'" html)
+        (string-trim (replace-regexp-in-string "\n" " " (match-string 1 html)))
+      (org-html-encode-plain-text title))))
+
 (defun org-presi--html (body titles &optional base)
   "Cached HTML of BODY.
 BASE is the directory of the file BODY comes from when it is not the
@@ -658,6 +667,7 @@ IDs to titles.  Return (NODES . NOTES), NODES in order; each node carries
                                            (org-html-encode-plain-text
                                             (gethash (match-string 1 m) map (match-string 1 m)))))
                        html t t)))))
+        (plist-put n :titleHtml (funcall fix (org-presi--title-html (plist-get n :title) titles)))
         (plist-put n :html (if (equal (plist-get n :media) :null)
                                (funcall fix (org-presi--html (plist-get n :body) titles base))
                              ""))
