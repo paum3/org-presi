@@ -8,7 +8,7 @@ it yourself, undo works).
 A complete overview of every option (themes, background, title,
 properties, tags, controls, custom styles): [[file:MANUAL.org]].
 
-[[video-github.mp4][video-github.mp4]]
+[[file:org-presi.gif][gif]]
 
 
 * Installation
