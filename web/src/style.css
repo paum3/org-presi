@@ -507,6 +507,40 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
 #edgemenu button.on { background: #e7effc; color: var(--accent); }
 #edgemenu button.danger { color: #b3261e; }
 
+/* board (M-x org-presi-board, key B): the whole screen in the background
+   colour of the theme, without the grid, with large text from Emacs */
+#board {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--ink);
+  cursor: default;
+}
+#board[hidden] { display: none; }
+#board .board-text {
+  width: min(88vw, 1800px);
+  font-family: var(--title-font);
+  font-weight: 600;
+  line-height: 1.18;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#board .board-caret {
+  display: inline-block;
+  width: 0;
+  height: 1.1em;
+  margin-right: -0.06em;
+  border-left: 0.06em solid currentColor;
+  vertical-align: -0.15em;
+  animation: board-blink var(--board-blink, 1.1s) steps(1) infinite;
+}
+/* org-presi-board-blink 0 / nil: a steady cursor */
+#board.steady .board-caret { animation: none; }
+@keyframes board-blink { 50% { opacity: 0; } }
+
 /* ================================================================ themes
    Choose one in the Org file with  #+PROPERTY: PZ_THEME <name>.
    PZ_RADIUS, PZ_BG, PZ_FG, PZ_GRID … still override what a theme sets.  */
@@ -582,5 +616,18 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--font)
 :root[data-theme="dark"] .node.tag-dark,
 :root[data-theme="glass"] .node.tag-dark { background: #0d0e11; }
 
-/* static export (M-x org-prezi-export): presentation only */
+/* static export (M-x org-presi-export): presentation only */
 .static [data-action="mode"], .static [data-action="follow"], .static .edit-only { display: none; }
+
+/* embedded content (a heading of another file, see MANUAL: Content embedded from another file) */
+.node.type-embed { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 4px; }
+.node.ext { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 3px; }
+.node .embed-src {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.node .embed-src.error { color: #b3261e; white-space: normal; }

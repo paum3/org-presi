@@ -1,6 +1,6 @@
-#+TITLE: org-prezi – ukážka
+#+TITLE: org-presi – ukážka
 
-* Vitajte v org-prezi
+* Vitajte v org-presi
 :PROPERTIES:
 :ID:       demo-uvod
 :PZ_X:     0
@@ -89,7 +89,7 @@ Späť na [[id:demo-uvod][úvod]].
 Bloky, ktoré editor nepozná ako WYSIWYG, sa upravujú ako org text:
 
 #+begin_src emacs-lisp
-(message "Ahoj z org-prezi")
+(message "Ahoj z org-presi")
 #+end_src
 
 | Jazyk | Rok  |

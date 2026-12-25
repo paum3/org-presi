@@ -2,8 +2,8 @@ import 'katex/dist/katex.min.css';
 import './style.css';
 import renderMathInElement from 'katex/contrib/auto-render';
 import { Camera, View } from './camera';
-import { Xf, clamp, compose, toLocal } from './geometry';
-import type { FocusMsg, PNode, State } from './types';
+import { Xf, clamp, compose, rad, toLocal } from './geometry';
+import type { BoardMsg, FocusMsg, PNode, State } from './types';
 import { createOrgEditor, OrgEditor } from './editor';
 import { flipPdf, mountPdf, pdfUrl } from './pdf';
 
@@ -30,8 +30,8 @@ const clientId = Math.random().toString(36).slice(2, 10);
 let seq = 0;
 let firstState = true;
 let mode: Mode = 'edit';
-/** State embedded by M-x org-prezi-export: no Emacs, presentation only. */
-const embedded = (window as unknown as { PREZI_STATE?: State }).PREZI_STATE;
+/** State embedded by M-x org-presi-export: no Emacs, presentation only. */
+const embedded = (window as unknown as { PRESI_STATE?: State }).PRESI_STATE;
 const isStatic = !!embedded;
 const opts = { links: true, cables: true, follow: true, notes: false };
 
@@ -141,11 +141,11 @@ function mediaHtml(n: PNode): string | null {
     case 'youtube':
       return `<div class="embed" data-kind="youtube" data-src="${src}"
         style="background-image:url(https://img.youtube.com/vi/${src}/hqdefault.jpg)">
-        <button class="play" aria-label="Prehrať">▶</button></div>`;
+        <button class="play" aria-label="Play">▶</button></div>`;
     case 'vimeo':
       return `<div class="embed" data-kind="vimeo" data-src="${src}"
         style="background-image:url(https://vumbnail.com/${src}.jpg)">
-        <button class="play" aria-label="Prehrať">▶</button></div>`;
+        <button class="play" aria-label="Play">▶</button></div>`;
     case 'web': {
       let host = m.src;
       try {
@@ -155,17 +155,17 @@ function mediaHtml(n: PNode): string | null {
       }
       const inner = m.thumb
         ? `<img src="${esc(m.thumb)}" alt="${esc(host)}" draggable="false">`
-        : `<span class="webshot-msg">${m.status === 'failed' ? 'Náhľad sa nepodaril' : 'Načítavam náhľad…'}<br>${esc(host)}</span>`;
+        : `<span class="webshot-msg">${m.status === 'failed' ? 'Preview failed' : 'Loading preview…'}<br>${esc(host)}</span>`;
       return `<div class="webshot${m.thumb ? '' : ' empty'}" data-href="${src}" title="${src}">${inner}
-        <button class="webshot-open" data-href="${src}" title="Otvoriť stránku">↗</button></div>`;
+        <button class="webshot-open" data-href="${src}" title="Open page">↗</button></div>`;
     }
     case 'pdf':
       return `<div class="pdf" data-src="${src}" data-data="${esc(m.data ?? '')}"><canvas></canvas>
         <div class="pdf-bar">
-          <button data-pdf="prev" title="Predchádzajúca strana (↑)">‹</button>
+          <button data-pdf="prev" title="Previous page (↑)">‹</button>
           <span class="pdf-page">…</span>
-          <button data-pdf="next" title="Ďalšia strana (↓)">›</button>
-          <button data-pdf="full" title="Celá obrazovka s prehliadačom PDF">⛶</button>
+          <button data-pdf="next" title="Next page (↓)">›</button>
+          <button data-pdf="full" title="Full screen in the PDF viewer">⛶</button>
         </div></div>`;
   }
   return null;
@@ -202,19 +202,109 @@ function renderNode(n: PNode) {
     resizeObserver.observe(el);
   }
   const so = sizeOverrides.get(n.id);
-  const key = JSON.stringify([n.title, n.type, n.media, n.html, n.tags, n.w, n.h, so?.w, so?.h]);
+  const key = JSON.stringify([n.title, n.type, n.media, n.html, n.tags, n.w, n.h, so?.w, so?.h, n.ext, n.embed]);
   if (el.dataset.key === key) return;
   el.dataset.key = key;
-  el.dataset.base = ['node', `type-${n.type}`, ...n.tags.map((t) => `tag-${t}`)].join(' ');
+  el.dataset.base = ['node', `type-${n.type}`, ...(n.ext ? ['ext'] : []), ...n.tags.map((t) => `tag-${t}`)].join(' ');
   el.className = el.dataset.base;
   setNodeSize(el, so?.w ?? defaultWidth(n), so ? so.h : n.h);
   el.querySelector('.title')!.textContent = n.title;
   const body = el.querySelector('.body') as HTMLElement;
-  body.innerHTML = mediaHtml(n) ?? n.html;
+  body.innerHTML = (mediaHtml(n) ?? n.html) + embedLabel(n);
   const pdf = body.querySelector<HTMLElement>('.pdf');
   if (pdf) mountPdf(pdf, n.id);
   renderMath(body);
+  fitFont(n.id);
+  // a picture inside the text changes what fits once it has loaded
+  for (const img of body.querySelectorAll('img')) {
+    if (!img.complete) img.addEventListener('load', () => fitFont(n.id), { once: true });
+  }
 }
+
+/** Node types whose text grows to fill a box with a fixed size. */
+const FIT_TYPES = new Set(['text', 'embed']);
+
+/**
+ * The smallest font a fitted node may get, relative to its width: a node is
+ * presented zoomed to fill the screen, so what stays legible depends on the
+ * text size relative to the node, not on the current zoom. The default
+ * (17px in a 360px node) is about width / 21.
+ */
+const MIN_FONT_RATIO = 30;
+/** An image in a fitted node is never squeezed below this height (px). */
+const MIN_IMG_H = 40;
+
+/**
+ * A text node with a fixed width and height (PZ_W + PZ_H, e.g. set with the
+ * resize handles) gets the largest font at which all its content still
+ * fits the box. Title and text grow together (their sizes are in em).
+ * The font never drops below width / MIN_FONT_RATIO: when the content does
+ * not fit even then, the pictures in the text shrink instead of the text,
+ * and if that is still not enough the node grows taller than PZ_H.
+ */
+function fitFont(id: string) {
+  const n = nodes.get(id);
+  const el = els.get(id);
+  if (!n || !el || editing?.id === id) return; // the editor keeps its size
+  const imgs = [...el.querySelectorAll<HTMLImageElement>('.body img')];
+  for (const img of imgs) {
+    img.style.maxHeight = '';
+    img.style.objectFit = '';
+  }
+  const so = sizeOverrides.get(id);
+  const h = so ? so.h : n.h;
+  if (!FIT_TYPES.has(n.type) || !h) {
+    el.style.fontSize = '';
+    return;
+  }
+  // Measure as seen up close: without the zoom classes and the minimum height.
+  const cls = el.className;
+  const minH = el.style.minHeight;
+  el.className = el.dataset.base ?? 'node';
+  el.style.minHeight = '';
+  const fits = (px: number) => {
+    el.style.fontSize = `${px}px`;
+    return el.offsetHeight <= h + 0.5 && el.scrollWidth <= el.clientWidth + 1;
+  };
+  const w = so?.w ?? defaultWidth(n);
+  let lo = Math.max(6, w / MIN_FONT_RATIO);
+  let hi = Math.max(lo, h);
+  if (!fits(lo)) {
+    // Too much content even for the smallest legible font: keep that font
+    // and give the pictures whatever height the text leaves free.
+    hi = lo;
+    if (imgs.length) {
+      for (const img of imgs) img.style.display = 'none';
+      const free = h - el.offsetHeight;
+      for (const img of imgs) {
+        img.style.display = '';
+        img.style.maxHeight = `${Math.max(MIN_IMG_H, free / imgs.length)}px`;
+        img.style.objectFit = 'contain';
+      }
+    }
+  } else {
+    for (let i = 0; i < 14; i++) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) lo = mid;
+      else hi = mid;
+    }
+  }
+  el.style.fontSize = `${Math.floor(lo * 10) / 10}px`;
+  el.style.minHeight = minH;
+  el.className = cls;
+}
+
+/** Source of embedded content shown under an embed node (or its error). */
+function embedLabel(n: PNode) {
+  if (!n.embed) return '';
+  return n.embed.error
+    ? `<div class="embed-src error">⚠ ${esc(n.embed.error)}</div>`
+    : `<div class="embed-src" title="Content embedded from another file">↪ ${esc(n.embed.src)}</div>`;
+}
+
+/** Node ids of content embedded from another file start with "@@". */
+const isExt = (id: string | null | undefined) => !!id && !!nodes.get(id)?.ext;
+const EXT_MSG = 'Embedded content (from another file) cannot be changed this way – edit it in its source file';
 
 /** Width and (minimum) height of a node, i.e. PZ_W / PZ_H. */
 function setNodeSize(el: HTMLElement, w: number, h: number | null) {
@@ -239,7 +329,6 @@ function layout() {
     const xf = worldXf.get(id);
     if (!xf) continue;
     el.style.transform = `translate(${xf.x}px, ${xf.y}px) rotate(${xf.r}deg) scale(${xf.s}) translate(-50%, -50%)`;
-    el.style.zIndex = String(nodes.get(id)!.level);
   }
   placeTitle();
   drawEdges();
@@ -320,12 +409,23 @@ function placeTitle() {
     titleBox = null;
     return;
   }
+  // As wide as the content of the presentation (all nodes), wrapped and
+  // centred; at least a few letters wide so a narrow tree keeps words whole.
+  const b = nodesBounds();
+  const fontPx = parseFloat(titleEl.style.fontSize) || 160;
+  if (b) {
+    titleEl.style.width = `${Math.max(b.x1 - b.x0, fontPx * 4)}px`;
+    titleEl.style.whiteSpace = 'normal';
+    titleEl.style.textAlign = 'center';
+  } else {
+    titleEl.style.width = '';
+    titleEl.style.whiteSpace = '';
+  }
   const w = titleEl.offsetWidth / 2;
   const h = titleEl.offsetHeight / 2;
   let x = num(settings.PZ_TITLE_X, NaN);
   let y = num(settings.PZ_TITLE_Y, NaN);
   if (Number.isNaN(x) || Number.isNaN(y)) {
-    const b = nodesBounds();
     if (Number.isNaN(x)) x = b ? (b.x0 + b.x1) / 2 : 0;
     if (Number.isNaN(y)) y = b ? b.y0 - h * 1.6 : 0;
   }
@@ -333,11 +433,50 @@ function placeTitle() {
   titleEl.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
 }
 
+/** Bumped whenever the tree may have changed, to refresh `raisedZ`. */
+let structure = 0;
+let raised = { key: '', z: new Map<string, number>() };
+/** Above every heading level: the content of an active frame. */
+const RAISE = 1000;
+/** Above that: the active node itself. */
+const TOP = 2000;
+
+/**
+ * z-index of the active nodes – being edited, being dragged, the current
+ * step (present) or the selected one (edit). The node itself goes on top
+ * of everything, its own sub-headings included. An active frame is the
+ * exception: it holds its children, so the whole subtree is raised and
+ * the children stay above the frame.
+ */
+function raisedZ() {
+  const active = [editing?.id, drag?.nodeId, mode === 'present' && step >= 0 ? path[step] : selected];
+  const key = `${structure}|${active.join('|')}`;
+  if (raised.key !== key) {
+    const z = new Map<string, number>();
+    for (const id of active) {
+      const n = id ? nodes.get(id) : undefined;
+      if (!n) continue;
+      if (n.type === 'frame') {
+        for (const d of descendants(n.id)) {
+          const m = nodes.get(d)!;
+          z.set(d, Math.max(z.get(d) ?? 0, RAISE + m.level));
+        }
+      } else z.set(n.id, TOP + n.level);
+    }
+    raised = { key, z };
+  }
+  return raised.z;
+}
+
 /** Semantic zoom: show detail according to the on-screen size of each node. */
 function updateLOD() {
+  const up = raisedZ();
   for (const [id, el] of els) {
     const xf = worldXf.get(id);
-    if (!xf) continue;
+    const n = nodes.get(id);
+    if (!xf || !n) continue;
+    const z = String(up.get(id) ?? n.level);
+    if (el.style.zIndex !== z) el.style.zIndex = z;
     const px = (sizes.get(id)?.w ?? 360) * xf.s * cam.k;
     const base = el.dataset.base ?? 'node';
     let cls = base;
@@ -559,7 +698,7 @@ function goStep(i: number) {
 function updateChrome() {
   stepEl.textContent = step < 0 ? `– / ${path.length}` : `${step + 1} / ${path.length}`;
   const modeBtn = $('[data-action="mode"]');
-  modeBtn.textContent = mode === 'edit' ? 'Úpravy' : 'Prezentácia';
+  modeBtn.textContent = mode === 'edit' ? 'Edit' : 'Present';
   document.body.className = `mode-${mode}`;
   for (const k of ['links', 'cables', 'follow', 'notes'] as const) {
     $(`[data-action="${k}"]`).classList.toggle('on', opts[k]);
@@ -569,8 +708,8 @@ function updateChrome() {
   notesPanel.hidden = !opts.notes;
   if (opts.notes) {
     notesPanel.innerHTML = n
-      ? `<h3>${esc(n.title)}</h3>${n.notes || '<p class="muted">Bez poznámok.</p>'}`
-      : '<p class="muted">Vyberte uzol.</p>';
+      ? `<h3>${esc(n.title)}</h3>${n.notes || '<p class="muted">No notes.</p>'}`
+      : '<p class="muted">Select a node.</p>';
     renderMath(notesPanel);
   }
   updateLOD();
@@ -611,7 +750,7 @@ async function postOp(op: Record<string, unknown>) {
     if (!res.ok) throw new Error(await res.text());
     return true;
   } catch (e) {
-    setStatus(`Chyba: ${(e as Error).message}`, true);
+    setStatus(`Error: ${(e as Error).message}`, true);
     return false;
   }
 }
@@ -633,6 +772,7 @@ async function commitTransform(id: string, keys: (keyof Xf)[]) {
   }
 }
 
+let lastSettingsKey = '';
 function applyState(s: State) {
   // Overrides already written by Emacs are no longer needed: this is what
   // stops our own edits from bouncing back while they are in flight.
@@ -643,10 +783,11 @@ function applyState(s: State) {
   for (const [id, seqNo] of pendingCreates) if (seqNo <= ack) pendingCreates.delete(id);
   const pending = [...pendingCreates.keys()].map((id) => nodes.get(id)).filter(Boolean) as PNode[];
   nodes.clear();
+  structure++;
   for (const n of s.nodes) nodes.set(n.id, n);
   for (const n of pending) if (!nodes.has(n.id)) nodes.set(n.id, n);
   if (editing && !nodes.has(editing.id)) {
-    setStatus('Upravovaný uzol bol v Emacse odstránený', true);
+    setStatus('The node being edited was deleted in Emacs', true);
     finishEdit();
   }
   for (const [id, el] of els) {
@@ -662,7 +803,13 @@ function applyState(s: State) {
   path = s.nodes.filter((n) => !n.tags.includes('hidden')).map((n) => n.id);
   if (step >= path.length) step = path.length - 1;
   document.title = s.title;
+  const settingsKey = JSON.stringify(s.settings ?? {});
   applySettings(s);
+  // A new theme (font) changes what fits into the boxes.
+  if (settingsKey !== lastSettingsKey) {
+    lastSettingsKey = settingsKey;
+    for (const id of els.keys()) fitFont(id);
+  }
   layout();
   updateChrome();
   setStatus(`${s.file} · v${s.version}`);
@@ -685,14 +832,87 @@ function onFocus(m: FocusMsg) {
 
 function connect() {
   const es = new EventSource('/api/events');
-  es.onopen = () => setStatus('Pripojené k Emacsu');
-  es.onerror = () => setStatus('Odpojené od Emacsu – skúšam znova…', true);
+  es.onopen = () => setStatus('Connected to Emacs');
+  es.onerror = () => setStatus('Disconnected from Emacs – retrying…', true);
   es.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     if (msg.type === 'state') applyState(msg as State);
     else if (msg.type === 'focus') onFocus(msg as FocusMsg);
+    else if (msg.type === 'arrange') arrange(false, msg.request); // M-x org-presi-arrange
+    else if (msg.type === 'mode') {
+      // M-x org-presi-toggle-view / org-presi-present / org-presi-edit
+      const want: Mode = msg.mode === 'toggle' ? (mode === 'edit' ? 'present' : 'edit') : msg.mode;
+      if (want !== mode && (want === 'edit' || want === 'present') && !isStatic) {
+        // An open editor is saved first; it stays open if that fails.
+        saveEdit().then(() => {
+          if (!editing) setMode(want);
+        });
+      }
+    } else if (msg.type === 'overview' && opts.follow) {
+      // Emacs cursor in the file header (#+TITLE …): the whole presentation
+      // (and a presentation started from here begins with the overview).
+      step = -1;
+      selected = null;
+      overview();
+      updateChrome();
+    }
+    else if (msg.type === 'board') {
+      const b = msg as BoardMsg;
+      showBoard(b.on, b.text, b.caret, b.blink);
+    }
   };
 }
+
+// ---------------------------------------------------------------- board
+
+// A second layer over the presentation: the background colour of the
+// theme without the grid, with large text typed in Emacs. The canvas
+// underneath is left untouched, so hiding the board continues the
+// presentation exactly where it was.
+const board = $('#board');
+const boardText = board.querySelector('.board-text') as HTMLElement;
+let boardOn = false;
+
+function showBoard(on: boolean, text = '', caret: number | null = null, blink = 1.1) {
+  boardOn = on;
+  board.hidden = !on;
+  if (!on) {
+    boardText.textContent = '';
+    return;
+  }
+  // org-presi-board-blink: period of one on + off cycle, 0 = steady.
+  board.classList.toggle('steady', !(blink > 0));
+  if (blink > 0) board.style.setProperty('--board-blink', `${blink}s`);
+  // Emacs counts characters, JavaScript UTF-16 units: split by code points.
+  const chars = Array.from(text);
+  // The cursor shows up only once something has been typed.
+  const at = caret == null || !chars.length ? -1 : clamp(caret, 0, chars.length);
+  boardText.innerHTML =
+    at < 0
+      ? esc(text)
+      : `${esc(chars.slice(0, at).join(''))}<span class="board-caret"></span>${esc(chars.slice(at).join(''))}`;
+  fitBoard();
+}
+
+/** The largest font size at which the text fits on the screen. */
+function fitBoard() {
+  if (!boardOn) return;
+  const maxH = window.innerHeight * 0.86;
+  const fits = (px: number) => {
+    boardText.style.fontSize = `${px}px`;
+    return boardText.scrollHeight <= maxH && boardText.scrollWidth <= boardText.clientWidth + 1;
+  };
+  let lo = 12;
+  let hi = Math.max(lo, window.innerHeight * 0.28);
+  if (fits(hi)) return;
+  for (let i = 0; i < 12; i++) {
+    const mid = (lo + hi) / 2;
+    if (fits(mid)) lo = mid;
+    else hi = mid;
+  }
+  fits(lo);
+}
+window.addEventListener('resize', fitBoard);
 
 // ---------------------------------------------------------------- pointer interaction
 
@@ -813,10 +1033,14 @@ viewport.addEventListener('pointermove', (e) => {
     const ly = (-d.x * Math.sin(r) + d.y * Math.cos(r)) / xf.s;
     const prev = sizeOverrides.get(id);
     const w = dir.includes('e') ? Math.max(60, w0 + 2 * lx) : prev?.w ?? defaultWidth(n);
-    const h = dir.includes('s') ? Math.max(30, h0 + 2 * ly) : prev ? prev.h : n.h;
+    // A text node gets a fixed box (the current height when only the width
+    // is dragged) and its font grows or shrinks to fill it, see fitFont.
+    const keep = (prev ? prev.h : n.h) ?? (FIT_TYPES.has(n.type) ? h0 : null);
+    const h = dir.includes('s') ? Math.max(30, h0 + 2 * ly) : keep;
     sizeOverrides.set(id, { w, h, seq: Infinity });
     setNodeSize(el, w, h);
-    setStatus(`Veľkosť: ${Math.round(w)} × ${Math.round(h ?? el.offsetHeight)}`);
+    fitFont(id);
+    setStatus(`Size: ${Math.round(w)} × ${Math.round(h ?? el.offsetHeight)}`);
     viewport.classList.add('dragging');
     layout();
     return;
@@ -836,11 +1060,11 @@ viewport.addEventListener('pointermove', (e) => {
       const target = nodeAt(e.clientX, e.clientY, descendants(drag.nodeId));
       drag.reparent = target;
       setDropTarget(target);
-      setStatus(target ? `Pustite: presunúť pod „${nodes.get(target)?.title}“` : 'Pustite: presunúť na najvyššiu úroveň');
+      setStatus(target ? `Release: move under “${nodes.get(target)?.title}”` : 'Release: move to the top level');
     } else if (drag.reparent !== undefined) {
       drag.reparent = undefined;
       setDropTarget(null);
-      setStatus('Presun bez zmeny rodiča (Shift: zmeniť rodiča)');
+      setStatus('Moving without changing the parent (Shift: change parent)');
     }
     // Move the node (and with it its whole subtree) in world space.
     const n = nodes.get(drag.nodeId)!;
@@ -866,7 +1090,7 @@ viewport.addEventListener('pointerup', (e) => {
     if (d.moved) {
       const keys: ('w' | 'h')[] = [];
       if (d.resize.dir.includes('e')) keys.push('w');
-      if (d.resize.dir.includes('s')) keys.push('h');
+      if (d.resize.dir.includes('s') || sizeOverrides.get(d.resize.id)?.h != null) keys.push('h');
       commitSize(d.resize.id, keys);
     }
     placeLinkHandle();
@@ -881,6 +1105,9 @@ viewport.addEventListener('pointerup', (e) => {
   if (d.moved) {
     // Write to Org only once the mouse is released.
     if (d.start && d.nodeId) {
+      // The moved node stays selected, and so on top where it was dropped.
+      selected = d.nodeId;
+      updateChrome();
       const n = nodes.get(d.nodeId);
       if (n && d.reparent !== undefined && d.reparent !== n.parent) moveNode(n.id, d.reparent);
       else commitTransform(d.nodeId, ['x', 'y']);
@@ -1051,7 +1278,7 @@ function action(name: string) {
       break;
     case 'edit':
       if (selected) startEdit(selected);
-      else setStatus('Najprv vyberte uzol', true);
+      else setStatus('Select a node first', true);
       break;
     case 'child':
       createChild();
@@ -1067,6 +1294,12 @@ function action(name: string) {
       break;
     case 'prev':
       goStep(step - 1);
+      break;
+    case 'board':
+      showBoard(!boardOn);
+      break;
+    case 'arrange':
+      if (mode === 'edit') arrange();
       break;
     case 'links':
     case 'cables':
@@ -1089,13 +1322,14 @@ const keys: Record<string, string> = {
   ArrowLeft: 'prev', PageUp: 'prev',
   Home: 'overview', o: 'overview', Escape: 'overview',
   p: 'mode', l: 'links', c: 'cables', f: 'follow', n: 'notes', e: 'edit', Enter: 'edit',
+  b: 'board', a: 'arrange',
 };
 // Capture phase: editor shortcuts must win over the editor's own keymap
 // (Ctrl+Enter would otherwise insert a line break first).
 window.addEventListener(
   'keydown',
   (e) => {
-    if (!editing) return;
+    if (!editing || boardOn) return;
     const save = e.key === 'Enter' && (e.ctrlKey || e.metaKey);
     if (save || (e.key === 'Escape' && linkPop.hidden)) {
       e.preventDefault();
@@ -1106,6 +1340,14 @@ window.addEventListener(
   true,
 );
 window.addEventListener('keydown', (e) => {
+  // The board hides the presentation: no key may move it unseen.
+  if (boardOn) {
+    if ((e.key === 'Escape' || e.key === 'b') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      showBoard(false);
+    }
+    return;
+  }
   if (editing) {
     if (e.key === 'Escape' && !linkPop.hidden) {
       closeLinkPop();
@@ -1152,7 +1394,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---------------------------------------------------------------- creating & deleting nodes
 
-const NEW_TITLE = 'Nový uzol';
+const NEW_TITLE = 'New node';
 const round = (v: number) => Math.round(v * 100) / 100;
 /** Scale that makes a new node look normal-sized at the current zoom. */
 function niceScale(worldScale: number) {
@@ -1222,6 +1464,7 @@ async function createNode(spec: { parent: string | null; after?: string; x: numb
   const mine = ++seq;
   pendingCreates.set(id, mine);
   nodes.set(id, n);
+  structure++;
   renderNode(n);
   layout();
   selected = id;
@@ -1248,7 +1491,8 @@ async function createNode(spec: { parent: string | null; after?: string; x: numb
 /** New child of the selected node, next to its existing children. */
 function createChild() {
   const p = selected ? nodes.get(selected) : undefined;
-  if (!p) return setStatus('Najprv vyberte uzol', true);
+  if (!p) return setStatus('Select a node first', true);
+  if (p.ext) return setStatus(EXT_MSG, true);
   const kids = [...nodes.values()].filter((n) => n.parent === p.id).map(localXf);
   if (kids.length) {
     const last = kids.reduce((a, b) => (b.x > a.x ? b : a));
@@ -1263,7 +1507,8 @@ function createChild() {
 /** New sibling right of the selected node. */
 function createSibling() {
   const sib = selected ? nodes.get(selected) : undefined;
-  if (!sib) return setStatus('Najprv vyberte uzol', true);
+  if (!sib) return setStatus('Select a node first', true);
+  if (sib.ext) return setStatus(EXT_MSG, true);
   const l = localXf(sib);
   const w = sizes.get(sib.id)?.w ?? 360;
   const pos = freeSpot(sib.parent, l.x + (w + 80) * l.s, l.y, l.s, 'x');
@@ -1284,16 +1529,17 @@ function createAt(p: { x: number; y: number }, frameId: string | null) {
 async function deleteSelected() {
   const n = selected ? nodes.get(selected) : undefined;
   if (!n || mode !== 'edit' || editing) return;
+  if (n.ext) return setStatus(EXT_MSG, true);
   const count = (id: string): number =>
     [...nodes.values()].filter((m) => m.parent === id).reduce((a, m) => a + 1 + count(m.id), 0);
   const sub = count(n.id);
   const msg = sub
-    ? `Zmazať „${n.title}“ aj s ${sub} podnadpismi? (V Emacse sa dá vrátiť cez undo.)`
-    : `Zmazať „${n.title}“? (V Emacse sa dá vrátiť cez undo.)`;
+    ? `Delete “${n.title}” with its ${sub} sub-heading${sub === 1 ? '' : 's'}? (Undo in Emacs reverts it.)`
+    : `Delete “${n.title}”? (Undo in Emacs reverts it.)`;
   if (!confirm(msg)) return;
   if (await sendOp({ op: 'delete', id: n.id, base: n.title, seq: ++seq })) {
     selected = n.parent;
-    setStatus(`Zmazané: ${n.title}`);
+    setStatus(`Deleted: ${n.title}`);
   }
 }
 
@@ -1303,17 +1549,230 @@ async function addLink(from: string, to: string) {
   const src = nodes.get(from);
   const dst = nodes.get(to);
   if (!src || !dst) return;
-  if (src.media) return setStatus('Do mediálneho uzla (obrázok, video) sa odkaz pridať nedá', true);
+  if (src.ext || dst.ext) return setStatus(EXT_MSG, true);
   const existing = src.links.includes(to);
-  if (existing && !src.noedge.includes(to)) return setStatus('Tento odkaz už existuje');
+  if (existing && !src.noedge.includes(to)) return setStatus('This link already exists');
   if (await sendOp({ op: 'link', id: from, target: to, seq: ++seq })) {
-    setStatus(existing ? `Šípka na „${dst.title}“ je znova viditeľná` : `Odkaz „${src.title}“ → „${dst.title}“ pridaný do textu`);
+    // Media nodes keep their single link as text; Emacs stores the edge in PZ_LINKS.
+    const where = src.media ? 'to the PZ_LINKS property' : 'to the text';
+    setStatus(existing ? `The arrow to “${dst.title}” is visible again` : `Link “${src.title}” → “${dst.title}” added ${where}`);
   }
+}
+
+// ---------------------------------------------------------------- automatic layout
+
+/**
+ * Lay out all nodes as a left-to-right tree: every node left of its
+ * children, the children in a column right of it in Org order, each
+ * subtree in its own horizontal band, so nothing overlaps. Scale and
+ * rotation are kept. The content of a frame (children placed inside it)
+ * moves with the frame as one block; children outside it go to its right.
+ */
+function arrangeTargets() {
+  const kidsOf = new Map<string | null, PNode[]>();
+  for (const n of nodes.values()) {
+    const p = n.parent && nodes.has(n.parent) ? n.parent : null;
+    if (!kidsOf.has(p)) kidsOf.set(p, []);
+    kidsOf.get(p)!.push(n);
+  }
+  for (const list of kidsOf.values()) list.sort((a, b) => a.order - b.order);
+
+  /** Half size of the axis-aligned box around a (possibly rotated) node. */
+  const half = (id: string) => {
+    const h = halfSize(id);
+    const r = rad(worldXf.get(id)!.r);
+    const c = Math.abs(Math.cos(r));
+    const s = Math.abs(Math.sin(r));
+    return { w: h.w * c + h.h * s, h: h.w * s + h.h * c };
+  };
+
+  interface Sub {
+    id: string;
+    /** Box of the node (with the content of a frame) relative to its centre. */
+    l: number; r: number; t: number; b: number;
+    kids: Sub[];
+    /** Width and height of the whole subtree. */
+    w: number;
+    h: number;
+    gapX: number;
+    gapY: number;
+  }
+
+  const measure = (n: PNode): Sub => {
+    const c = worldXf.get(n.id)!;
+    const h0 = half(n.id);
+    let l = -h0.w, r = h0.w, t = -h0.h, b = h0.h;
+    let free = kidsOf.get(n.id) ?? [];
+    if (n.type === 'frame') {
+      // Children inside the frame (and all below them) keep their place in it.
+      const inside = free.filter(insideParent);
+      free = free.filter((k) => !inside.includes(k));
+      for (const k of inside) {
+        for (const d of descendants(k.id)) {
+          const x = worldXf.get(d);
+          if (!x) continue;
+          const h = half(d);
+          l = Math.min(l, x.x - h.w - c.x);
+          r = Math.max(r, x.x + h.w - c.x);
+          t = Math.min(t, x.y - h.h - c.y);
+          b = Math.max(b, x.y + h.h - c.y);
+        }
+      }
+    }
+    const kids = free.map(measure);
+    // Gaps grow with the size (scale) of the children.
+    const ks = Math.max(0, ...free.map((k) => worldXf.get(k.id)!.s));
+    const gapX = 180 * ks;
+    const gapY = 50 * ks;
+    const kidsH = kids.reduce((a, k) => a + k.h, 0) + gapY * Math.max(0, kids.length - 1);
+    const kidsW = kids.length ? gapX + Math.max(...kids.map((k) => k.w)) : 0;
+    return { id: n.id, l, r, t, b, kids, w: r - l + kidsW, h: Math.max(b - t, kidsH), gapX, gapY };
+  };
+
+  const target = new Map<string, { x: number; y: number }>();
+  /** Place subtree `s` into the box with top-left corner (left, top). */
+  const place = (s: Sub, left: number, top: number) => {
+    // The node at the left, vertically centred on its subtree.
+    target.set(s.id, { x: left - s.l, y: top + s.h / 2 - (s.t + s.b) / 2 });
+    const kidsH = s.kids.reduce((a, k) => a + k.h, 0) + s.gapY * Math.max(0, s.kids.length - 1);
+    let y = top + (s.h - kidsH) / 2;
+    for (const k of s.kids) {
+      place(k, left + (s.r - s.l) + s.gapX, y);
+      y += k.h + s.gapY;
+    }
+  };
+
+  // Several trees (top-level headings): in columns, chosen so that the
+  // whole picture has about the shape of the screen and the overview
+  // shows it as large as possible.
+  const roots = (kidsOf.get(null) ?? []).map(measure);
+  const gap = 260 * Math.max(1, ...roots.map((r) => worldXf.get(r.id)!.s));
+  const columnsOf = (count: number) => {
+    const totalH = roots.reduce((a, r) => a + r.h, 0) + gap * Math.max(0, roots.length - 1);
+    const cols: Sub[][] = [[]];
+    let h = 0;
+    for (const r of roots) {
+      // Org order is kept: a new column once this one is tall enough.
+      if (cols[cols.length - 1].length && h + r.h / 2 > totalH / count && cols.length < count) {
+        cols.push([]);
+        h = 0;
+      }
+      cols[cols.length - 1].push(r);
+      h += r.h + gap;
+    }
+    const size = (c: Sub[]) => ({
+      w: Math.max(...c.map((r) => r.w)),
+      h: c.reduce((a, r) => a + r.h, 0) + gap * (c.length - 1),
+    });
+    const W = cols.reduce((a, c) => a + size(c).w, 0) + gap * (cols.length - 1);
+    const H = Math.max(...cols.map((c) => size(c).h));
+    return { cols, size, W, H };
+  };
+  let best = columnsOf(1);
+  const fit = (o: { W: number; H: number }) => Math.min(cam.W / o.W, cam.H / o.H);
+  for (let c = 2; c <= roots.length; c++) {
+    const o = columnsOf(c);
+    if (fit(o) > fit(best)) best = o;
+  }
+  let x = -best.W / 2;
+  for (const col of best.cols) {
+    const sz = best.size(col);
+    let y = -sz.h / 2;
+    for (const r of col) {
+      place(r, x, y);
+      y += r.h + gap;
+    }
+    x += sz.w + gap;
+  }
+
+  // A canvas title at a fixed place (PZ_TITLE_X / PZ_TITLE_Y) must not be
+  // covered: move the whole layout below it. A title without a fixed place
+  // puts itself above the nodes anyway.
+  const fixedX = Number.isFinite(num(settings.PZ_TITLE_X, NaN));
+  const fixedY = Number.isFinite(num(settings.PZ_TITLE_Y, NaN));
+  if (titleBox && (fixedX || fixedY)) {
+    const dx = fixedX ? titleBox.x : 0;
+    const dy = fixedY ? titleBox.y + titleBox.h + gap + best.H / 2 : 0;
+    for (const p of target.values()) {
+      p.x += dx;
+      p.y += dy;
+    }
+  }
+
+  // World centres -> local PZ_X / PZ_Y relative to the parent's new place.
+  const local = new Map<string, { x: number; y: number }>();
+  for (const [id, p] of target) {
+    const n = nodes.get(id)!;
+    const pt = n.parent ? target.get(n.parent) : undefined;
+    const pw = n.parent ? worldXf.get(n.parent) : undefined;
+    const l = pt && pw ? toLocal({ x: pt.x, y: pt.y, s: pw.s, r: pw.r }, p.x, p.y) : p;
+    local.set(id, { x: Math.round(l.x), y: Math.round(l.y) });
+  }
+  return local;
+}
+
+let arranging = false;
+/** `request`: number of an M-x org-presi-arrange request (Emacs applies it once). */
+async function arrange(ask = true, request?: number) {
+  if (isStatic || arranging || !nodes.size) return;
+  if (editing) {
+    await saveEdit();
+    if (editing) return;
+  }
+  if (ask && !confirm('Arrange all nodes by hierarchy? This overwrites PZ_X / PZ_Y of every node (a single undo in Emacs reverts it).')) return;
+  arranging = true;
+  // Sizes must be those of the nodes seen up close: wait for images, and
+  // measure without the zoom-dependent classes (a far node hides its
+  // title and so looks lower than it is).
+  await Promise.all([...world.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
+  const classes = new Map([...els].map(([id, el]) => [id, el.className]));
+  for (const el of els.values()) el.className = el.dataset.base ?? 'node';
+  for (const [id, el] of els) sizes.set(id, { w: el.offsetWidth, h: el.offsetHeight });
+  for (const [id, el] of els) el.className = classes.get(id)!;
+  computeWorld();
+  const to = arrangeTargets();
+  const from = new Map([...to.keys()].map((id) => [id, localXf(nodes.get(id)!)]));
+  // Animate: every node glides to its new place, edges follow.
+  const t0 = performance.now();
+  const dur = 700;
+  await new Promise<void>((done) => {
+    const frame = (now: number) => {
+      const t = Math.min(1, (now - t0) / dur);
+      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      for (const [id, p] of to) {
+        const a = from.get(id)!;
+        const o = overrides.get(id);
+        overrides.set(id, { xf: { ...(o?.xf ?? {}), x: a.x + (p.x - a.x) * e, y: a.y + (p.y - a.y) * e }, seq: Infinity });
+      }
+      layout();
+      if (t < 1) requestAnimationFrame(frame);
+      else done();
+    };
+    requestAnimationFrame(frame);
+  });
+  const mine = ++seq;
+  for (const id of to.keys()) overrides.get(id)!.seq = mine;
+  const positions = [...to].map(([id, p]) => ({ id, x: p.x, y: p.y }));
+  const ok = await sendOp({ op: 'layout', id: '*', positions, request, seq: mine });
+  arranging = false;
+  if (!ok) {
+    for (const id of to.keys()) if (overrides.get(id)?.seq === mine) overrides.delete(id);
+    layout();
+    return;
+  }
+  setStatus(`Arranged ${to.size} nodes (undo in Emacs reverts it)`);
+  overview();
 }
 
 /** Move a subtree under a new parent, keeping it where it is on the canvas. */
 async function moveNode(id: string, parent: string | null) {
   const n = nodes.get(id)!;
+  if (n.ext || isExt(parent)) {
+    setStatus(EXT_MSG, true);
+    overrides.delete(id);
+    layout();
+    return;
+  }
   const w = worldXf.get(id)!;
   const p = (parent && worldXf.get(parent)) || { x: 0, y: 0, s: 1, r: 0 };
   const local = toLocal(p, w.x, w.y);
@@ -1329,7 +1788,7 @@ async function moveNode(id: string, parent: string | null) {
     rot: Math.abs(rot) < 0.05 ? null : round(rot),
   });
   if (ok) {
-    setStatus(parent ? `„${n.title}“ presunutý pod „${nodes.get(parent)?.title}“` : `„${n.title}“ je teraz na najvyššej úrovni`);
+    setStatus(parent ? `“${n.title}” moved under “${nodes.get(parent)?.title}”` : `“${n.title}” is now at the top level`);
   } else if (overrides.get(id) === o) {
     overrides.delete(id);
     layout();
@@ -1347,20 +1806,20 @@ function openEdgeMenu(edge: { kind: string; from: string; to: string }, x: numbe
   const b = nodes.get(edge.to);
   if (!a || !b) return;
   const style = a.edgeStyle ?? 'arrow';
-  const styles: [string, string][] = [['arrow', '→ šípka'], ['dashed', '⇢ čiarkovaná'], ['curve', '⌒ oblúk'], ['line', '— čiara']];
+  const styles: [string, string][] = [['arrow', '→ arrow'], ['dashed', '⇢ dashed'], ['curve', '⌒ curve'], ['line', '— line']];
   edgeMenu.innerHTML =
     edge.kind === 'link'
       ? `<h4>${esc(a.title)} → ${esc(b.title)}</h4>
-         <button data-do="goto">Prejsť na cieľ</button>
-         <button data-do="hide" title="Odkaz ostane v texte, šípka sa skryje (PZ_NOEDGE)">Skryť šípku</button>
-         <button data-do="remove" class="danger" title="Odkaz sa zmení na obyčajný text">Odstrániť odkaz z textu</button>
-         <div class="label">Štýl šípok z „${esc(a.title)}“</div>
+         <button data-do="goto">Go to target</button>
+         <button data-do="hide" title="The link stays in the text, the arrow is hidden (PZ_NOEDGE)">Hide arrow</button>
+         <button data-do="remove" class="danger" title="The link in the text becomes plain text and is removed from PZ_LINKS">Remove link</button>
+         <div class="label">Arrow style from “${esc(a.title)}”</div>
          <div class="row">${styles
            .map(([k, l]) => `<button data-do="style" data-style="${k}" class="${k === style ? 'on' : ''}">${l}</button>`)
            .join('')}</div>`
-      : `<h4>Kábel: ${esc(a.title)} → ${esc(b.title)}</h4>
-         <button data-do="goto">Prejsť na podnadpis</button>
-         <button data-do="nocable" title="Pridá tag :nocable:">Skryť kábel</button>`;
+      : `<h4>Cable: ${esc(a.title)} → ${esc(b.title)}</h4>
+         <button data-do="goto">Go to sub-heading</button>
+         <button data-do="nocable" title="Adds the :nocable: tag">Hide cable</button>`;
   edgeMenu.style.left = `${Math.min(x, window.innerWidth - 280)}px`;
   edgeMenu.style.top = `${Math.min(y, window.innerHeight - 220)}px`;
   edgeMenu.hidden = false;
@@ -1377,14 +1836,14 @@ function openEdgeMenu(edge: { kind: string; from: string; to: string }, x: numbe
       case 'hide':
       case 'remove':
         if (await sendOp({ op: 'unlink', id: edge.from, target: edge.to, how: btn.dataset.do, seq: ++seq }))
-          setStatus(btn.dataset.do === 'hide' ? 'Šípka skrytá (PZ_NOEDGE)' : 'Odkaz odstránený z textu');
+          setStatus(btn.dataset.do === 'hide' ? 'Arrow hidden (PZ_NOEDGE)' : 'Link removed');
         break;
       case 'style':
         await sendOp({ op: 'style', id: edge.from, style: btn.dataset.style, seq: ++seq });
         break;
       case 'nocable':
         if (await sendOp({ op: 'tag', id: edge.to, tag: 'nocable', on: true, seq: ++seq }))
-          setStatus('Kábel skrytý (tag :nocable:)');
+          setStatus('Cable hidden (tag :nocable:)');
         break;
     }
   };
@@ -1448,7 +1907,7 @@ function finishEdit() {
 
 function cancelEdit() {
   finishEdit();
-  setStatus('Úprava zrušená');
+  setStatus('Edit cancelled');
 }
 
 let savePromise: Promise<void> = Promise.resolve();
@@ -1478,7 +1937,7 @@ async function doSave() {
   }
   e.saving = false;
   if (!ok) {
-    setStatus(`${statusEl.textContent} – úpravu môžete zrušiť (Esc)`, true);
+    setStatus(`${statusEl.textContent} – you can cancel the edit (Esc)`, true);
     return;
   }
   // Show the edited text until Emacs sends the freshly exported HTML.
@@ -1490,7 +1949,7 @@ async function doSave() {
     (el.querySelector('.title') as HTMLElement).textContent = title || e.baseTitle;
     el.dataset.key = '';
   }
-  setStatus('Uložené do Emacsu (buffer)');
+  setStatus('Saved to Emacs (buffer)');
 }
 
 const commands: Record<string, () => void> = {
@@ -1520,7 +1979,7 @@ const commands: Record<string, () => void> = {
 };
 
 function insertMath(display: boolean) {
-  const latex = prompt(display ? 'Blokový vzorec (LaTeX)' : 'Vzorec (LaTeX)', '');
+  const latex = prompt(display ? 'Display formula (LaTeX)' : 'Formula (LaTeX)', '');
   if (!latex) return;
   editing!.ed.editor.chain().focus().insertContent({ type: 'mathInline', attrs: { latex, display } }).run();
 }

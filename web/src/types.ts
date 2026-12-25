@@ -34,6 +34,10 @@ export interface PNode {
   noedge: string[];
   edgeStyle: string | null;
   line: number;
+  /** Embedded content of another file (written back to that file). */
+  ext?: boolean;
+  /** For type "embed": where the content comes from, or why it failed. */
+  embed?: { src: string; error: string | null } | null;
 }
 
 export interface State {
@@ -53,4 +57,15 @@ export interface State {
 export interface FocusMsg {
   type: 'focus';
   id: string;
+}
+
+/** The blank board covering the presentation (M-x org-presi-board). */
+export interface BoardMsg {
+  type: 'board';
+  on: boolean;
+  text: string;
+  /** Cursor position in characters (code points). */
+  caret: number;
+  /** Blink period of the cursor in seconds; 0 = steady. */
+  blink?: number;
 }

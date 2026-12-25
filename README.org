@@ -1,158 +1,165 @@
-#+TITLE: org-prezi
+#+TITLE: org-presi
 
-Zoomovateľné prezentácie v štýle Prezi z Org súboru. Každý heading je
-uzol na nekonečnom plátne v prehliadači. Emacs je jediný zdroj pravdy:
-zmeny z prehliadača sa zapisujú do bufferu (ukladáš sám, funguje undo).
+Zoomable Prezi-style presentations from an Org file. Every heading is a
+node on an infinite canvas in the browser. Emacs is the single source of
+truth: changes made in the browser are written to the buffer (you save
+it yourself, undo works).
 
-Úplný prehľad všetkých možností (témy, pozadie, nadpis, vlastnosti,
-tagy, ovládanie, vlastné štýly): [[file:MANUAL.org]].
+A complete overview of every option (themes, background, title,
+properties, tags, controls, custom styles): [[file:MANUAL.org]].
 
-* Inštalácia
-Nepotrebuje žiadne ďalšie balíky. Webová časť je už zostavená v =web/dist=.
+* Installation
+No other packages are needed. The web part is already built in =web/dist=.
 
 #+begin_src emacs-lisp
-(add-to-list 'load-path "~/Library/org/el/org-prezi/elisp")
-(require 'org-prezi)
-;; voliteľne: (setq org-prezi-port 8090)
+(add-to-list 'load-path "~/Library/org/el/org-presi/elisp")
+(require 'org-presi)
+;; optionally: (setq org-presi-port 8090)
 #+end_src
 
-V Org bufferi: =M-x org-prezi-mode=. Otvorí sa http://127.0.0.1:8090/
-(server počúva iba na localhoste). Vypnutie: znova =M-x org-prezi-mode=.
+In an Org buffer: =M-x org-presi-mode=. It opens http://127.0.0.1:8090/
+(the server listens on localhost only). To turn it off: =M-x org-presi-mode= again.
 
-Vyskúšaj =examples/demo.org=.
+Try =examples/demo.org=.
 
-* Vlastnosti uzla (PROPERTIES)
-| Vlastnosť       | Význam                                                 |
-|-----------------+--------------------------------------------------------|
-| =PZ_X=, =PZ_Y=  | poloha relatívne k rodičovi                            |
-| =PZ_SCALE=      | mierka relatívne k rodičovi (predvolene 1)             |
-| =PZ_ROT=        | rotácia v stupňoch relatívne k rodičovi                |
-| =PZ_W=, =PZ_H=  | šírka / minimálna výška uzla                           |
-| =PZ_TYPE=       | vynútený typ (text, image, video, youtube, vimeo, frame) |
-| =PZ_EDGE_STYLE= | štýl šípok z odkazov: arrow, dashed, curve, line       |
-| =PZ_NOEDGE=     | ID oddelené medzerou, ku ktorým sa šípka nekreslí      |
+* Node properties (PROPERTIES)
+| Property        | Meaning                                                    |
+|-----------------+------------------------------------------------------------|
+| =PZ_X=, =PZ_Y=  | position relative to the parent                            |
+| =PZ_SCALE=      | scale relative to the parent (default 1)                   |
+| =PZ_ROT=        | rotation in degrees relative to the parent                 |
+| =PZ_W=, =PZ_H=  | node width / minimal height                                |
+| =PZ_TYPE=       | forced type (text, image, video, youtube, vimeo, frame)    |
+| =PZ_EDGE_STYLE= | style of arrows from links: arrow, dashed, curve, line     |
+| =PZ_NOEDGE=     | space-separated IDs to which no arrow is drawn             |
+| =PZ_LINKS=      | space-separated IDs an arrow points to (outside the text)  |
 
-Uzly bez polohy sa rozmiestnia automaticky. Uzol bez =ID= dostane =ID=
-až pri prvej úprave z prehliadača.
+Nodes without a position are placed automatically. A node without an
+=ID= gets one on its first edit from the browser.
 
-* Tagy
-- =:frame:= rámec (deti vnútri neťahajú kábel)
-- =:hidden:= preskočí sa v prezentácii
-- =:notes:= podheading s poznámkami rečníka pre rodiča
-- =:noedges:= bez šípok z odkazov, =:nocable:= bez kábla k rodičovi
-- každý tag sa stane CSS triedou =tag-NAZOV= (napr. =:highlight:=, =:dark:=, =:circle:=)
+* Tags
+- =:frame:= a frame (children inside it draw no cable)
+- =:hidden:= skipped in the presentation
+- =:notes:= a sub-heading with speaker notes for its parent
+- =:noedges:= no arrows from links, =:nocable:= no cable to the parent
+- every tag becomes a CSS class =tag-NAME= (e.g. =:highlight:=, =:dark:=, =:circle:=)
 
-* Obsah
-- Text sa renderuje cez ox-html, LaTeX cez KaTeX (=\(...\)=, =\[...\]=).
-- Telo tvorené iba odkazom na obrázok, video, YouTube alebo Vimeo je
-  mediálny uzol. Videá sa prehrávajú až po kliknutí.
-- Odkazy =[[id:...]]= sa vykreslia ako šípky a po kliknutí na ne kamera
-  preletí k cieľu.
+* Content
+- Text is rendered with ox-html, LaTeX with KaTeX (=\(...\)=, =\[...\]=).
+- A body consisting only of a link to an image, video, YouTube or Vimeo
+  is a media node. Videos only start playing after a click.
+- =[[id:...]]= links are drawn as arrows; clicking one flies the camera
+  to the target.
 
-* Vytváranie a mazanie uzlov
-V režime úprav:
-- =Tab=: nový podnadpis vybraného uzla (vedľa jeho posledného dieťaťa)
-- =Shift+Enter=: nový súrodenec hneď za vybraným uzlom
-- dvojklik na prázdne plátno: nový heading 1. úrovne na tom mieste
-- dvojklik dovnútra priblíženého rámca (mimo nadpisu): nový podnadpis rámca na tom mieste
-- =Delete= / =Backspace=: zmazať vybraný uzol aj s podstromom (po potvrdení)
-- tlačidlá /+ Podnadpis/, /+ Súrodenec/, /Zmazať/ v lište
+* Creating and deleting nodes
+In edit mode:
+- =Tab=: a new sub-heading of the selected node (next to its last child)
+- =Shift+Enter=: a new sibling right after the selected node
+- double-click on an empty canvas: a new top-level heading at that spot
+- double-click inside a zoomed-in frame (outside its title): a new sub-heading of the frame at that spot
+- =Delete= / =Backspace=: delete the selected node with its subtree (after confirmation)
+- the /+ Child/, /+ Sibling/ and /Delete/ buttons in the toolbar
 
-Nový uzol hneď dostane =ID= a polohu v =PROPERTIES=, otvorí sa v editore
-s označeným nadpisom (=Enter= presunie kurzor do textu). Umiestni sa tak,
-aby neprekrýval iné uzly, a pri oddialenom pohľade dostane =PZ_SCALE=,
-aby bol primerane veľký. Mazanie sa dá vrátiť v Emacse cez =undo=.
+A new node immediately gets an =ID= and a position in =PROPERTIES= and
+opens in the editor with its title selected (=Enter= moves the cursor to
+the text). It is placed so that it does not overlap other nodes, and when
+zoomed out it gets a =PZ_SCALE= so that it has a reasonable size.
+Deleting can be undone in Emacs with =undo=.
 
-* Odkazy a presun pod iného rodiča
-- *Nový odkaz:* vyber uzol a potiahni modrý úchyt ⊕ (pri pravom okraji)
-  na iný uzol, alebo ťahaj uzol so stlačeným =Alt=. Na koniec textu
-  zdrojového uzla sa pridá =[[id:CIEĽ][Nadpis cieľa]]= (cieľ dostane =ID=,
-  ak ho nemá). Ak odkaz už existuje, ale šípka je skrytá, znova sa zobrazí.
-  Do mediálneho uzla (obrázok, video) sa odkaz pridať nedá.
-- *Klik na šípku* otvorí menu:
-  - /Prejsť na cieľ/
-  - /Skryť šípku/: odkaz ostane v texte, cieľ sa pridá do =PZ_NOEDGE=
-  - /Odstrániť odkaz z textu/: odkaz na samostatnom riadku sa zmaže,
-    odkaz vo vete sa zmení na obyčajný text
-  - /Štýl šípok z uzla/: =PZ_EDGE_STYLE= (šípka, čiarkovaná, oblúk, čiara)
-- *Klik na kábel* (rodič → podnadpis): /Skryť kábel/ pridá tag =:nocable:=.
-- *Presun pod iného rodiča:* ťahaj uzol so stlačeným =Shift= a pusti ho
-  na nový rodičovský uzol (zvýrazní sa zeleno) alebo na prázdne plátno
-  (heading 1. úrovne). Celý podstrom sa v org súbore presunie na koniec
-  nového rodiča, úrovne headingov sa upravia a =PZ_X=, =PZ_Y=,
-  =PZ_SCALE=, =PZ_ROT= sa prepočítajú tak, aby uzol na plátne ostal tam,
-  kam si ho pustil. Bez =Shift= sa uzol iba posúva.
+* Links and moving under another parent
+- *New link:* select a node and drag the blue ⊕ handle (at the right
+  edge) onto another node, or drag the node with =Alt= held. A
+  =[[id:TARGET][Target title]]= is appended to the source node's text (the
+  target gets an =ID= if it has none). If the link already exists but its
+  arrow is hidden, the arrow is shown again.
+  From a media node (image, video, PDF, web) the target is written to the
+  =PZ_LINKS= property, because its text must remain a single link.
+  From Emacs: =M-x org-presi-link= (target with completion).
+- *Clicking an arrow* opens a menu:
+  - /Go to target/
+  - /Hide arrow/: the link stays in the text, the target is added to =PZ_NOEDGE=
+  - /Remove link/: removes the target from =PZ_LINKS=; a link on a line of its own is deleted,
+    a link inside a sentence becomes plain text
+  - /Arrow style from the node/: =PZ_EDGE_STYLE= (arrow, dashed, curve, line)
+- *Clicking a cable* (parent → sub-heading): /Hide cable/ adds the =:nocable:= tag.
+- *Moving under another parent:* drag a node with =Shift= held and drop it
+  on the new parent node (highlighted in green) or on an empty canvas
+  (top-level heading). The whole subtree is moved to the end of the new
+  parent in the Org file, heading levels are adjusted, and =PZ_X=, =PZ_Y=,
+  =PZ_SCALE=, =PZ_ROT= are recomputed so that the node stays on the canvas
+  where you dropped it. Without =Shift= the node is only moved.
 
-* Úprava textu (WYSIWYG)
-Vyber uzol a stlač =Enter= (alebo tlačidlo /Upraviť/, prípadne dvojklik na
-už priblížený uzol). Nadpis aj telo sa upravujú priamo na plátne.
+* Editing text (WYSIWYG)
+Select a node and press =Enter= (or the /Edit node/ button, or double-click
+an already zoomed-in node). Both the title and the body are edited right
+on the canvas.
 
-- =Ctrl+Enter= alebo klik mimo uzla: uložiť do bufferu
-- =Esc=: zrušiť
-- lišta: tučné, kurzíva, podčiarknuté, prečiarknuté, =~kód~=, ==verbatim==,
-  odkaz (na uzol cez =id:= s návrhmi alebo URL), zoznamy, checkboxy,
-  citácia, vzorec, org blok, späť/znova
-- skratky editora: =Ctrl+B=, =Ctrl+I=, =Ctrl+U=, =Ctrl+Z=, =Shift+Enter= (zalomenie =\\=)
+- =Ctrl+Enter= or a click outside the node: save to the buffer
+- =Esc=: cancel
+- toolbar: bold, italic, underline, strikethrough, =~code~=, ==verbatim==,
+  link (to a node via =id:= with suggestions, or a URL), lists, checkboxes,
+  quote, formula, Org block, undo/redo
+- editor shortcuts: =Ctrl+B=, =Ctrl+I=, =Ctrl+U=, =Ctrl+Z=, =Shift+Enter= (line break =\\=)
 
-Čo editor nepozná ako WYSIWYG (=#+begin_src= a iné bloky, tabuľky,
-drawery, =#+KEYWORD=, =: fixed=, komentáre), zobrazí ako sivý „org“ blok
-s textom, ktorý sa upravuje priamo. Nič sa tak nestratí.
+Whatever the editor cannot show as WYSIWYG (=#+begin_src= and other
+blocks, tables, drawers, =#+KEYWORD=, =: fixed=, comments) is shown as a
+grey “org” block with text you edit directly. Nothing gets lost.
 
-*Bezpečnosť zápisu:*
-- Nezmenené bloky sa zapíšu späť presne v pôvodnom znení (zalomenie
-  riadkov, odsadenie, =+= odrážky…). Nanovo sa generujú iba bloky, ktoré
-  si upravil. Upravený odstavec sa zapíše ako jeden riadok.
-- Ak sa medzitým text uzla zmenil v Emacse, zápis sa odmietne (konflikt)
-  a editor ostane otvorený – zruš ho cez =Esc= a uprav znova.
-- Mení sa iba buffer, uloženie je na tebe (a funguje =undo=).
+*Write safety:*
+- Unchanged blocks are written back exactly as they were (line breaks,
+  indentation, =+= bullets…). Only the blocks you edited are regenerated.
+  An edited paragraph is written as a single line.
+- If the node's text was changed in Emacs in the meantime, the write is
+  rejected (conflict) and the editor stays open – cancel it with =Esc=
+  and edit again.
+- Only the buffer changes; saving is up to you (and =undo= works).
 
-* Ovládanie v prehliadači
-| Akcia                    | Ovládanie                         |
-|--------------------------+-----------------------------------|
-| zoom / posun             | koliesko / ťahanie pozadia        |
-| presun uzla (+ podstrom) | ťahanie uzla (zápis po pustení)   |
-| veľkosť / rotácia        | Shift+koliesko / Alt+koliesko     |
-| priblížiť uzol           | dvojklik                          |
-| upraviť text             | Enter, E, dvojklik na priblížený  |
-| nový podnadpis/súrodenec | Tab / Shift+Enter                 |
-| nový uzol na mieste      | dvojklik na plátno / do rámca     |
-| zmazať uzol              | Delete                            |
-| nový odkaz               | ťahanie úchytu ⊕ / Alt+ťahanie    |
-| zmeniť rodiča            | Shift+ťahanie uzla                |
-| menu šípky / kábla       | klik na šípku alebo kábel         |
-| režim úpravy/prezentácia | P                                 |
-| ďalší / predchádzajúci   | → medzerník / ←                   |
-| prehľad                  | O, Esc, Home                      |
-| odkazy, káble            | L, C                              |
-| sledovať Emacs, poznámky | F, N                              |
+* Browser controls
+| Action                   | Control                             |
+|--------------------------+-------------------------------------|
+| zoom / pan               | wheel / dragging the background     |
+| move a node (+ subtree)  | dragging the node (written on drop) |
+| size / rotation          | Shift+wheel / Alt+wheel             |
+| zoom in on a node        | double-click                        |
+| edit text                | Enter, E, double-click a zoomed one |
+| new child/sibling        | Tab / Shift+Enter                   |
+| new node at a spot       | double-click canvas / inside frame  |
+| delete a node            | Delete                              |
+| new link                 | drag the ⊕ handle / Alt+drag        |
+| change parent            | Shift+drag a node                   |
+| arrow / cable menu       | click an arrow or a cable           |
+| edit/presentation mode   | P                                   |
+| next / previous          | → Space / ←                         |
+| overview                 | O, Esc, Home                        |
+| links, cables            | L, C                                |
+| follow Emacs, notes      | F, N                                |
 
-Klik na uzol presunie kurzor v Emacse; pohyb kurzora v Emacse presunie kameru.
+Clicking a node moves the cursor in Emacs; moving the cursor in Emacs moves the camera.
 
-* Statický export
-=M-x org-prezi-export= vytvorí priečinok s =index.html= (celá
-prezentácia v jednom súbore, otvára sa dvojklikom bez Emacsu) a
-=media/= (obrázky, videá, PDF). Podrobnosti v [[file:MANUAL.org]].
+* Static export
+=M-x org-presi-export= creates a folder with =index.html= (the whole
+presentation in one file, opens with a double-click without Emacs) and
+=media/= (images, videos, PDFs). Details in [[file:MANUAL.org]].
 
-* Vývoj webovej časti
+* Developing the web part
 #+begin_src sh
 cd web && npm install
-npm run dev     # hot reload, API sa preposiela do Emacsu na :8090
-npm run build   # zostaví web/dist (servíruje Emacs) a web/dist-static (šablóna exportu)
-npm test        # testy prevodu org <-> editor
+npm run dev     # hot reload, the API is proxied to Emacs on :8090
+npm run build   # builds web/dist (served by Emacs) and web/dist-static (the export template)
+npm test        # tests of the org <-> editor conversion
 #+end_src
 
-* Architektúra
-- =elisp/org-prezi.el=: HTTP server bez závislostí (statické súbory, médiá,
-  Server-Sent Events pre stav Emacs → prehliadač, POST =/api/op= pre
-  operácie prehliadač → Emacs), parser headingov, zápis do PROPERTIES.
-- Spätná slučka: každá operácia nesie ID klienta a poradové číslo, Emacs
-  posiela späť potvrdenia (=acks=). Prehliadač si lokálnu zmenu drží, kým
-  ju Emacs nepotvrdí, takže ho vlastné zmeny „neprepíšu".
-- =web/src/org.ts=: prevod org text <-> dokument editora (TipTap/ProseMirror)
-  so zachovaním pôvodného textu nezmenených blokov; =web/src/editor.ts=: editor.
-- =web/src=: kamera (plynulý van Wijkov prelet), DOM + CSS transformácie,
-  SVG vrstva s káblami a šípkami, sémantické približovanie.
+* Architecture
+- =elisp/org-presi.el=: a dependency-free HTTP server (static files, media,
+  Server-Sent Events for the Emacs → browser state, POST =/api/op= for
+  browser → Emacs operations), a heading parser, writing to PROPERTIES.
+- Feedback loop: every operation carries a client ID and a sequence
+  number, and Emacs sends back acknowledgements (=acks=). The browser
+  keeps a local change until Emacs confirms it, so its own changes are
+  not “overwritten”.
+- =web/src/org.ts=: conversion of Org text <-> the editor document
+  (TipTap/ProseMirror) that preserves the original text of unchanged
+  blocks; =web/src/editor.ts=: the editor.
+- =web/src=: camera (smooth van Wijk flight), DOM + CSS transforms, an SVG
+  layer with cables and arrows, semantic zoom.
 
-* Ďalšie etapy
-- zmena poradia súrodencov (poradie prezentácie) z prehliadača
-- okno rečníka

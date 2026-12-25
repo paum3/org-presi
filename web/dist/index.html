@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="sk">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>org-prezi</title>
-  <script type="module" crossorigin src="/assets/index-D-fizrlH.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-CqD0ZsOI.css">
+  <title>org-presi</title>
+  <script type="module" crossorigin src="/assets/index-VBtXQhI7.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-Cjt-cU-z.css">
 </head>
 <body class="mode-edit">
   <div id="viewport">
@@ -22,75 +22,78 @@
         <path id="link-preview" class="edge link" marker-end="url(#arrow)" style="display:none" />
       </svg>
     </div>
-    <div id="link-handle" hidden title="Ťahaním na iný uzol vytvoríte odkaz">+</div>
-    <div class="rz-handle" data-rz="e" hidden title="Šírka (PZ_W)"></div>
-    <div class="rz-handle" data-rz="s" hidden title="Výška (PZ_H)"></div>
-    <div class="rz-handle" data-rz="se" hidden title="Šírka a výška"></div>
+    <div id="link-handle" hidden title="Drag onto another node to create a link">+</div>
+    <div class="rz-handle" data-rz="e" hidden title="Width (PZ_W)"></div>
+    <div class="rz-handle" data-rz="s" hidden title="Height (PZ_H)"></div>
+    <div class="rz-handle" data-rz="se" hidden title="Width and height"></div>
   </div>
 
   <nav id="toolbar">
-    <button data-action="mode" title="Prepnúť režim (P)">Úpravy</button>
-    <button data-action="overview" title="Prehľad (O)">Prehľad</button>
+    <button data-action="mode" title="Toggle mode (P)">Edit</button>
+    <button data-action="overview" title="Overview (O)">Overview</button>
     <span class="edit-only">
-      <button data-action="edit" title="Upraviť vybraný uzol (Enter)">Upraviť</button>
-      <button data-action="child" title="Nový podnadpis (Tab)">+ Podnadpis</button>
-      <button data-action="sibling" title="Nový súrodenec (Shift+Enter)">+ Súrodenec</button>
-      <button data-action="delete" title="Zmazať uzol s podstromom (Delete)">Zmazať</button>
+      <button data-action="edit" title="Edit the selected node (Enter)">Edit node</button>
+      <button data-action="child" title="New sub-heading (Tab)">+ Child</button>
+      <button data-action="sibling" title="New sibling (Shift+Enter)">+ Sibling</button>
+      <button data-action="delete" title="Delete the node with its subtree (Delete)">Delete</button>
+      <button data-action="arrange" title="Arrange all nodes by hierarchy, without overlaps (A)">Arrange</button>
     </span>
-    <button data-action="prev" title="Predchádzajúci (←)">‹</button>
+    <button data-action="prev" title="Previous (←)">‹</button>
     <span id="step"></span>
-    <button data-action="next" title="Ďalší (→, medzerník)">›</button>
+    <button data-action="next" title="Next (→, Space)">›</button>
     <span class="sep"></span>
-    <button data-action="links" class="toggle on" title="Prepojenia z odkazov (L)">Odkazy</button>
-    <button data-action="cables" class="toggle on" title="Káble k rodičom (C)">Káble</button>
-    <button data-action="follow" class="toggle on" title="Sledovať kurzor v Emacse (F)">Sledovať Emacs</button>
-    <button data-action="notes" class="toggle" title="Poznámky rečníka (N)">Poznámky</button>
+    <button data-action="links" class="toggle on" title="Edges from links (L)">Links</button>
+    <button data-action="cables" class="toggle on" title="Cables to parents (C)">Cables</button>
+    <button data-action="follow" class="toggle on" title="Follow the cursor in Emacs (F)">Follow Emacs</button>
+    <button data-action="notes" class="toggle" title="Speaker notes (N)">Notes</button>
   </nav>
 
   <nav id="format" hidden>
-    <button data-cmd="bold" title="Tučné (Ctrl+B)"><b>B</b></button>
-    <button data-cmd="italic" title="Kurzíva (Ctrl+I)"><i>I</i></button>
-    <button data-cmd="underline" title="Podčiarknuté (Ctrl+U)"><u>U</u></button>
-    <button data-cmd="strike" title="Prečiarknuté"><s>S</s></button>
-    <button data-cmd="code" title="~kód~">&lt;/&gt;</button>
+    <button data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+    <button data-cmd="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+    <button data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+    <button data-cmd="strike" title="Strikethrough"><s>S</s></button>
+    <button data-cmd="code" title="~code~">&lt;/&gt;</button>
     <button data-cmd="verbatim" title="=verbatim=">=v=</button>
-    <button data-cmd="link" title="Odkaz (uzol alebo URL)">Odkaz</button>
+    <button data-cmd="link" title="Link (node or URL)">Link</button>
     <span class="sep"></span>
-    <button data-cmd="bulletList" title="Odrážky">•</button>
-    <button data-cmd="orderedList" title="Číslovaný zoznam">1.</button>
-    <button data-cmd="taskList" title="Checkboxy">☑</button>
-    <button data-cmd="blockquote" title="Citácia">❝</button>
-    <button data-cmd="math" title="Vzorec \( \)">∑</button>
-    <button data-cmd="mathBlock" title="Blokový vzorec \[ \]">∑¶</button>
-    <button data-cmd="raw" title="Org blok (src, tabuľka…)">#+</button>
+    <button data-cmd="bulletList" title="Bullet list">•</button>
+    <button data-cmd="orderedList" title="Numbered list">1.</button>
+    <button data-cmd="taskList" title="Checkboxes">☑</button>
+    <button data-cmd="blockquote" title="Quote">❝</button>
+    <button data-cmd="math" title="Formula \( \)">∑</button>
+    <button data-cmd="mathBlock" title="Display formula \[ \]">∑¶</button>
+    <button data-cmd="raw" title="Org block (src, table…)">#+</button>
     <span class="sep"></span>
-    <button data-cmd="undo" title="Späť (Ctrl+Z)">↶</button>
-    <button data-cmd="redo" title="Znova (Ctrl+Shift+Z)">↷</button>
+    <button data-cmd="undo" title="Undo (Ctrl+Z)">↶</button>
+    <button data-cmd="redo" title="Redo (Ctrl+Shift+Z)">↷</button>
     <span class="sep"></span>
-    <button data-cmd="save" class="primary" title="Uložiť do Emacsu (Ctrl+Enter, klik mimo)">Uložiť</button>
-    <button data-cmd="cancel" title="Zrušiť (Esc)">Zrušiť</button>
+    <button data-cmd="save" class="primary" title="Save to Emacs (Ctrl+Enter, click outside)">Save</button>
+    <button data-cmd="cancel" title="Cancel (Esc)">Cancel</button>
   </nav>
 
   <form id="linkpop" hidden>
-    <input name="href" list="pz-nodes" placeholder="id:… alebo https://…" autocomplete="off" />
+    <input name="href" list="pz-nodes" placeholder="id:… or https://…" autocomplete="off" />
     <datalist id="pz-nodes"></datalist>
     <button type="submit">OK</button>
-    <button type="button" data-unlink>Odstrániť</button>
+    <button type="button" data-unlink>Remove</button>
   </form>
 
   <div id="edgemenu" hidden></div>
 
   <div id="pdf-overlay" hidden>
     <iframe title="PDF"></iframe>
-    <button class="close" title="Zavrieť (Esc)">✕</button>
+    <button class="close" title="Close (Esc)">✕</button>
   </div>
+
+  <div id="board" hidden><div class="board-text"></div></div>
 
   <aside id="notes" hidden></aside>
   <div id="status"></div>
   <div id="help">
-    koliesko: zoom · ťahanie: posun / presun · Shift+ťahanie: zmeniť rodiča · Alt+ťahanie alebo ⊕: odkaz ·
-    Shift/Alt+koliesko: veľkosť/rotácia · dvojklik: priblížiť/upraviť · dvojklik na plátno: nový uzol ·
-    Tab: podnadpis · Shift+Enter: súrodenec · Delete: zmazať · klik na šípku: menu
+    wheel: zoom · drag: pan / move · Shift+drag: change parent · Alt+drag or ⊕: link ·
+    Shift/Alt+wheel: size/rotation · double-click: zoom in/edit · double-click on canvas: new node ·
+    Tab: child · Shift+Enter: sibling · Delete: delete · click an arrow: menu · A: arrange · B: board
   </div>
 
 </body>

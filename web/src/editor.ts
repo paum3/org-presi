@@ -56,7 +56,7 @@ const MathInline = Node.create({
       let current = node;
       const dom = document.createElement('span');
       dom.className = 'pz-math' + (node.attrs.display ? ' display' : '');
-      dom.title = 'Kliknutím upravíte LaTeX';
+      dom.title = 'Click to edit the LaTeX';
       renderMath(dom, node.attrs.latex, node.attrs.display);
       dom.addEventListener('click', () => {
         const latex = prompt('LaTeX', current.attrs.latex);

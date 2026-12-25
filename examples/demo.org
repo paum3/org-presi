@@ -1,4 +1,4 @@
-#+TITLE: org-prezi – ukážka
+#+TITLE: org-presi – demo
 #+PROPERTY: PZ_BG #eeeeee
 #+PROPERTY: PZ_FG #123123
 #+PROPERTY: PZ_GRID 30
@@ -9,33 +9,33 @@
 #+PROPERTY: PZ_TITLE_X 0
 #+PROPERTY: PZ_TITLE_Y -600
 
-* Vitajte v org-prezi
+* Welcome to org-presi
 :PROPERTIES:
 :ID:       demo-uvod
 :PZ_X:     0
 :PZ_Y:     0
 :PZ_W:     520
 :END:
-Každý *heading* je uzol na nekonečnom plátne. Podnadpisy sú s rodičom
-spojené káblom, odkazy ako [[id:demo-latex]] sa vykreslia ako šípky.
+Every *heading* is a node on an infinite canvas. Sub-headings are
+connected to their parent with a cable, links like [[id:demo-latex]] are drawn as arrows.
 
-- Koliesko myši: približovanie
-- Ťahanie pozadia: posun
-- Ťahanie uzla: presun (zapíše sa do =PROPERTIES=)
+- Mouse wheel: zoom
+- Dragging the background: pan
+- Dragging a node: move it (written to =PROPERTIES=)
 
-** Poznámky :notes:
-Privítať publikum, predstaviť sa.
+** Notes :notes:
+Welcome the audience, introduce yourself.
 
-** Obrázky
+** Images
 :PROPERTIES:
 :ID:       demo-obrazky
 :PZ_X:     -700
 :PZ_Y:     650
 :PZ_SCALE: 0.8
 :END:
-Obrázok je uzol, ktorého telo tvorí iba odkaz na súbor.
-ahoj
-*** Hory
+An image is a node whose body is nothing but a link to a file.
+hello
+*** Mountains
 :PROPERTIES:
 :ID:       demo-hory
 :PZ_X:     -236.886
@@ -45,7 +45,7 @@ ahoj
 :END:
 [[file:img/hory.svg]]
 
-*** Mesto
+*** City
 :PROPERTIES:
 :ID:       demo-mesto
 :PZ_X:     121.599
@@ -62,7 +62,7 @@ ahoj
 :PZ_Y:     831.193
 :PZ_SCALE: 0.8
 :END:
-Video z YouTube a Vimea sa prehrá až po kliknutí.
+YouTube and Vimeo videos only start playing after a click.
 
 *** YouTube
 :PROPERTIES:
@@ -73,7 +73,7 @@ Video z YouTube a Vimea sa prehrá až po kliknutí.
 :END:
 [[https://www.youtube.com/watch?v=aqz-KE-bpKQ]]
 
-** Matematika
+** Math
 :PROPERTIES:
 :ID:       demo-latex
 :PZ_X:     -2142.806
@@ -81,13 +81,13 @@ Video z YouTube a Vimea sa prehrá až po kliknutí.
 :PZ_SCALE: 0.8
 :PZ_EDGE_STYLE: dashed
 :END:
-Inline vzorec \(e^{i\pi} + 1 = 0\) a blokový:
+An inline formula \(e^{i\pi} + 1 = 0\) and a display one:
 
 \[ \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2} \]
 
-Späť na [[id:demo-uvod][úvod]].
+Back to the [[id:demo-uvod][intro]].
 
-** Kód a tabuľka
+** Code and a table
 :PROPERTIES:
 :ID:       demo-kod
 :PZ_X:     464.652
@@ -95,18 +95,18 @@ Späť na [[id:demo-uvod][úvod]].
 :PZ_SCALE: 0.8
 :PZ_W:     460
 :END:
-Bloky, ktoré editor nepozná ako WYSIWYG, sa upravujú ako org text:
+Blocks the editor cannot show as WYSIWYG are edited as Org text:
 
 #+begin_src emacs-lisp
-(message "Ahoj z org-prezi")
+(message "Hello from org-presi")
 #+end_src
 
-| Jazyk | Rok  |
-|-------+------|
-| Lisp  | 1958 |
-| Org   | 2003 |
+| Language | Year |
+|----------+------|
+| Lisp     | 1958 |
+| Org      | 2003 |
 
-* Rámec s detailmi :frame:
+* Frame with details :frame:
 :PROPERTIES:
 :ID:       demo-ramec
 :PZ_X:     2400
@@ -122,7 +122,7 @@ Bloky, ktoré editor nepozná ako WYSIWYG, sa upravujú ako org text:
 :PZ_Y:     40
 :PZ_SCALE: 0.5
 :END:
-Malý uzol vnútri rámca. Priblížte sa naň.
+A small node inside the frame. Zoom in on it.
 
 ** Detail B
 :PROPERTIES:
@@ -132,23 +132,23 @@ Malý uzol vnútri rámca. Priblížte sa naň.
 :PZ_SCALE: 0.5
 :PZ_NOEDGE: demo-uvod
 :END:
-Tento odkaz na [[id:demo-uvod][úvod]] nemá šípku (=PZ_NOEDGE=).
+This link to the [[id:demo-uvod][intro]] has no arrow (=PZ_NOEDGE=).
 
-*** Ešte hlbšie
+*** Even deeper
 :PROPERTIES:
 :PZ_X:     0
 :PZ_Y:     420
 :PZ_SCALE: 0.3
 :END:
-Uzol bez =ID= – dostane ho, až keď ho prvýkrát presuniete.
+A node without an =ID= – it gets one the first time you move it.
 
-* Skrytý uzol :hidden:
+* Hidden node :hidden:
 :PROPERTIES:
 :PZ_X:     -1500
 :PZ_Y:     0
 :END:
-V prezentácii sa preskočí, v režime úprav je viditeľný.
-* Nový uzol
+Skipped in the presentation, visible in edit mode.
+* New node
 :PROPERTIES:
 :ID:       3a4354a9-a324-4c65-909e-42440174198f
 :PZ_X:     -229.781

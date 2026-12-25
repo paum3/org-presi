@@ -1,52 +1,71 @@
-#+TITLE: org-prezi – manuál
+#+TITLE: org-presi – manual
 #+STARTUP: overview
 
-Úplný prehľad toho, čo org-prezi vie a ako čo zmeniť. Tento súbor sa
-aktualizuje pri každej novej funkcii. Kratší úvod je v [[file:README.org]].
+A complete overview of what org-presi can do and how to change things.
+This file is updated with every new feature. A shorter introduction is in
+[[file:README.org]].
 
-* Rýchly štart
-1. Do konfigurácie Emacsu:
+* Quick start
+1. In your Emacs configuration:
    #+begin_src emacs-lisp
-   (add-to-list 'load-path "~/Library/org/el/org-prezi/elisp")
-   (require 'org-prezi)
+   (add-to-list 'load-path "~/Library/org/el/org-presi/elisp")
+   (require 'org-presi)
    #+end_src
-2. Otvor org súbor a zapni =M-x org-prezi-mode=. Otvorí sa
-   http://127.0.0.1:8090/ (server počúva iba na localhoste).
-3. Vypnutie: znova =M-x org-prezi-mode=.
+2. Open an Org file and turn on =M-x org-presi-mode=. It opens
+   http://127.0.0.1:8090/ (the server listens on localhost only).
+3. To turn it off: =M-x org-presi-mode= again.
 
-Emacs je jediný zdroj pravdy: všetko, čo urobíš v prehliadači, sa zapíše
-do bufferu. Ukladáš sám (=C-x C-s=) a funguje =undo=.
+Emacs is the single source of truth: everything you do in the browser is
+written to the buffer. You save it yourself (=C-x C-s=) and =undo= works.
 
-Ukážka: [[file:examples/demo.org]].
+Demo: [[file:examples/demo.org]].
 
-** Nastavenia Emacsu (=M-x customize-group RET org-prezi=)
-| Premenná                 | Význam                                  | Predvolené  |
-|--------------------------+-----------------------------------------+-------------|
-| =org-prezi-port=         | port lokálneho servera                  | =8090=      |
-| =org-prezi-open-browser= | otvoriť prehliadač pri zapnutí módu     | =t=         |
-| =org-prezi-web-dir=      | priečinok so zostavenou webovou časťou  | =web/dist/= |
+** Emacs settings (=M-x customize-group RET org-presi=)
+| Variable                     | Meaning                                    | Default                 |
+|------------------------------+--------------------------------------------+-------------------------|
+| =org-presi-port=             | port of the local server                   | =8090=                  |
+| =org-presi-open-browser=     | open the browser when the mode is enabled  | =t=                     |
+| =org-presi-web-dir=          | folder with the built web part             | =web/dist/=             |
+| =org-presi-board-blink=      | blink rate of the board cursor (s)         | =1.1=                   |
+| =org-presi-export-previews=  | previews in regular export (PDF, HTML)     | =t=                     |
+| =org-presi-export-cache-dir= | where previews for export are stored       | =/tmp/org-presi-export= |
 
-Príkazy: =org-prezi-mode=, =org-prezi-open= (znova otvoriť prehliadač),
-=org-prezi-stop-server=, =org-prezi-refresh-screenshots= (nové náhľady
-webových stránok), =org-prezi-export= (statický export, pozri nižšie).
+Commands: =org-presi-mode=, =org-presi-open= (open the browser again),
+=org-presi-stop-server=, =org-presi-refresh-screenshots= (new previews of
+web pages), =org-presi-export= (static export, see below),
+=org-presi-link= (link a heading to another one, see [[*Links and arrows][Links]]),
+=org-presi-arrange= (arrange nodes, see [[*Automatic layout][Layout]]),
+=org-presi-next= / =org-presi-prev= (step through nodes including embedded
+content, see [[*Content embedded from another file][Embedded content]]),
+=org-presi-toggle-view= / =org-presi-present= / =org-presi-edit= (browser
+mode, see [[*Browser controls][Controls]]),
+=org-presi-board= (board, see [[*Board (writing on a blank screen)][Board]]),
+=org-presi-set-theme= / =org-presi-cycle-theme= (change the theme, see [[*Theme (=PZ_THEME=)][Theme]]).
 
-Ďalšie premenné: =org-prezi-screenshot-*= (pozri [[*Webové stránky (náhľad ako obrázok)][Webové stránky]]),
-=books-directory= (pozri [[*PDF (knihy, články)][PDF]]).
+The commands have no default keys; bind them yourself, e.g.:
+#+begin_src emacs-lisp
+(global-set-key (kbd "C-c p b") #'org-presi-board)
+(global-set-key (kbd "C-c p t") #'org-presi-cycle-theme)
+#+end_src
 
-* Nastavenia celej prezentácie (hlavička súboru)
-Píšu sa *pred prvý nadpis* (=*=). Oba zápisy sú rovnocenné:
+Other variables: =org-presi-screenshot-*= (see [[*Web pages (preview as an image)][Web pages]]),
+=books-directory= (see [[*PDF (books, papers)][PDF]]).
+
+* Presentation-wide settings (file header)
+They are written *before the first heading* (=*=). Both forms are equivalent:
 
 #+begin_example
 #+PROPERTY: PZ_BG #1e2230
 #+PZ_BG: #1e2230
 #+end_example
 
-Zmena sa v prehliadači prejaví hneď po úprave bufferu (netreba ukladať).
-Farby: akýkoľvek CSS zápis – =#1e2230=, =rgb(30 34 48)=, =navy=, …
+A change shows up in the browser right after the buffer is edited (no
+need to save). Colors: any CSS notation – =#1e2230=, =rgb(30 34 48)=,
+=navy=, …
 
-** Kompletný príklad
+** Complete example
 #+begin_example
-#+TITLE: Moja prezentácia
+#+TITLE: My presentation
 #+PROPERTY: PZ_THEME dark
 #+PROPERTY: PZ_RADIUS 0
 #+PROPERTY: PZ_BG #101418
@@ -59,366 +78,572 @@ Farby: akýkoľvek CSS zápis – =#1e2230=, =rgb(30 34 48)=, =navy=, …
 #+PROPERTY: PZ_TITLE_Y -700
 #+end_example
 
-** Téma (=PZ_THEME=)
-Téma mení naraz farby, rohy uzlov, rámiky, tiene, písmo aj predvolenú
-mriežku. Ostatné =PZ_*= nastavenia majú prednosť pred témou, takže
-tému môžeš ďalej doladiť.
+** Theme (=PZ_THEME=)
+A theme changes colors, node corners, borders, shadows, the font and the
+default grid all at once. Other =PZ_*= settings take precedence over the
+theme, so you can fine-tune it further.
 
-| Hodnota     | Vzhľad                                                         |
-|-------------+----------------------------------------------------------------|
-| =paper=     | predvolená: svetlá, zaoblené rohy, jemný tieň                  |
-| =minimal=   | biela, hranaté rohy, tenká čierna linka, bez tieňov, Helvetica |
-| =dark=      | tmavé plátno aj uzly, mierne zaoblené rohy                     |
-| =blueprint= | modrý technický výkres, biele obrysy, monospace, štvorcová mriežka |
-| =brutal=    | neo-brutalizmus: hrubé čierne obrysy, tvrdý posunutý tieň      |
-| =glass=     | fialové plátno, priesvitné rozmazané uzly, veľké zaoblenie     |
-| =chalk=     | tabuľa: zelené pozadie, čiarkované kriedové obrysy             |
+| Value       | Look                                                             |
+|-------------+------------------------------------------------------------------|
+| =paper=     | default: light, rounded corners, soft shadow                     |
+| =minimal=   | white, square corners, thin black line, no shadows, Helvetica    |
+| =dark=      | dark canvas and nodes, slightly rounded corners                  |
+| =blueprint= | blue technical drawing, white outlines, monospace, square grid   |
+| =brutal=    | neo-brutalism: thick black outlines, hard offset shadow          |
+| =glass=     | purple canvas, translucent blurred nodes, large rounding         |
+| =chalk=     | chalkboard: green background, dashed chalk outlines              |
 
-** Rohy uzlov (=PZ_RADIUS=)
-Zaoblenie rohov v px, nezávisle od témy. =0= = hranaté rohy.
-Rámce (=:frame:=) majú dvojnásobné zaoblenie.
+You can also change the theme from Emacs without editing the header by hand:
+- =M-x org-presi-set-theme= – pick a theme (with completion),
+- =M-x org-presi-cycle-theme= – the next theme in order (with =C-u= the previous one).
 
-** Pozadie a mriežka
-| Nastavenie     | Význam                                                       | Predvolené  |
-|----------------+--------------------------------------------------------------+-------------|
-| =PZ_BG=        | farba pozadia                                                | podľa témy  |
-| =PZ_FG=        | farba „pixelov“ mriežky (popredie)                           | podľa témy  |
-| =PZ_GRID=      | rozostup v px: =30=, alebo vodorovne a zvislo =40 20=; =none= mriežku vypne | podľa témy (22) |
-| =PZ_DOT=       | veľkosť pixelu v px (najviac rozostup)                       | podľa témy (2) |
-| =PZ_DOT_SHAPE= | =circle= (krúžok) alebo =square= (štvorec)                    | podľa témy  |
+Both commands rewrite the =PZ_THEME= line in the header (or add
+=#+PZ_THEME:= after the other =#+= lines) and the browser switches
+immediately. Only the buffer changes; you save it yourself. They work in
+an Org buffer and from anywhere else (then they change the buffer being
+presented). Note: if the header has =PZ_BG= / =PZ_FG=, those take
+precedence over the theme's colors.
 
-Mriežka je pevná na obrazovke (tapeta), pri posune a zoome plátna sa
-nehýbe.
+** Node corners (=PZ_RADIUS=)
+Corner rounding in px, independent of the theme. =0= = square corners.
+Frames (=:frame:=) have double the rounding.
 
-Nápady:
-- milimetrový papier: =PZ_GRID 10=, =PZ_DOT 1=, =PZ_DOT_SHAPE square=
-- riedke bodky: =PZ_GRID 60=, =PZ_DOT 4=
-- vodorovné „riadky“: =PZ_GRID 4 40=, =PZ_DOT 2=, =PZ_DOT_SHAPE square=
-- čisté pozadie: =PZ_GRID none=
+** Background and grid
+| Setting        | Meaning                                                              | Default          |
+|----------------+----------------------------------------------------------------------+------------------|
+| =PZ_BG=        | background color                                                     | from the theme   |
+| =PZ_FG=        | color of the grid “pixels” (foreground)                              | from the theme   |
+| =PZ_GRID=      | spacing in px: =30=, or horizontal and vertical =40 20=; =none= turns the grid off | from the theme (22) |
+| =PZ_DOT=       | pixel size in px (at most the spacing)                               | from the theme (2) |
+| =PZ_DOT_SHAPE= | =circle= or =square=                                                 | from the theme   |
 
-** Nadpis prezentácie na plátne
-Text sa berie z =#+TITLE:=. Bez =#+TITLE= sa nadpis nezobrazí.
+The grid is fixed to the screen (a wallpaper); it does not move when the
+canvas is panned or zoomed.
 
-| Nastavenie        | Význam                                                  | Predvolené      |
-|-------------------+---------------------------------------------------------+-----------------|
-| =PZ_TITLE=        | =no= nadpis skryje; iný text nahradí =#+TITLE=            | =#+TITLE=       |
-| =PZ_TITLE_SIZE=   | veľkosť písma (v jednotkách plátna)                     | =160=           |
-| =PZ_TITLE_COLOR=  | farba                                                   | farba textu témy |
-| =PZ_TITLE_FONT=   | písmo, napr. =Georgia, serif=                            | písmo témy      |
-| =PZ_TITLE_X=      | vodorovná poloha *stredu* nadpisu                       | stred uzlov     |
-| =PZ_TITLE_Y=      | zvislá poloha stredu (záporné = vyššie)                 | nad najvyšším uzlom |
+Ideas:
+- graph paper: =PZ_GRID 10=, =PZ_DOT 1=, =PZ_DOT_SHAPE square=
+- sparse dots: =PZ_GRID 60=, =PZ_DOT 4=
+- horizontal “lines”: =PZ_GRID 4 40=, =PZ_DOT 2=, =PZ_DOT_SHAPE square=
+- plain background: =PZ_GRID none=
 
-Súradnice sú rovnaké ako =PZ_X= / =PZ_Y= uzlov najvyššej úrovne (os y
-ide nadol). Bez =PZ_TITLE_X/Y= sa nadpis počíta z uzlov, takže sa pohne,
-keď presunieš najvyšší uzol – pevné súradnice tomu zabránia.
-Nadpis sa zahŕňa do prehľadu (=O=). Myšou sa zatiaľ ťahať nedá.
+** Presentation title on the canvas
+The text is taken from =#+TITLE:=. Without =#+TITLE= no title is shown.
 
-* Uzly
-Každý org nadpis (=*=, =**=, …) je uzol. Podnadpis je s rodičom spojený
-„káblom“ a jeho poloha, mierka a rotácia sú *relatívne k rodičovi*.
+| Setting          | Meaning                                                 | Default              |
+|------------------+---------------------------------------------------------+----------------------|
+| =PZ_TITLE=       | =no= hides the title; any other text replaces =#+TITLE= | =#+TITLE=            |
+| =PZ_TITLE_SIZE=  | font size (in canvas units)                             | =160=                |
+| =PZ_TITLE_COLOR= | color                                                   | the theme text color |
+| =PZ_TITLE_FONT=  | font, e.g. =Georgia, serif=                             | the theme font       |
+| =PZ_TITLE_X=     | horizontal position of the title's *center*             | center of the nodes  |
+| =PZ_TITLE_Y=     | vertical position of the center (negative = higher)     | above the top node   |
 
-** Vlastnosti uzla (=:PROPERTIES:=)
-| Vlastnosť       | Význam                                                   | Ako zmeniť myšou            |
-|-----------------+----------------------------------------------------------+-----------------------------|
-| =ID=            | identifikátor (pre odkazy); doplní sa sám pri úprave     | –                           |
-| =PZ_X=, =PZ_Y=  | poloha stredu relatívne k rodičovi                       | ťahanie uzla                |
-| =PZ_SCALE=      | mierka relatívne k rodičovi (1 = normálna)               | Shift+koliesko              |
-| =PZ_ROT=        | rotácia v stupňoch                                       | Alt+koliesko                |
-| =PZ_W=          | šírka                                                    | úchop na pravej hrane / v rohu |
-| =PZ_H=          | minimálna výška (obsah sa nikdy neoreže)                 | úchop na spodnej hrane / v rohu |
-| =PZ_TYPE=       | vynútený typ: =text=, =image=, =video=, =youtube=, =vimeo=, =frame= | –                |
-| =PZ_EDGE_STYLE= | štýl šípok z odkazov: =arrow=, =dashed=, =curve=, =line=     | klik na šípku → menu        |
-| =PZ_NOEDGE=     | ID (oddelené medzerou), ku ktorým sa šípka nekreslí      | klik na šípku → Skryť       |
+The coordinates are the same as =PZ_X= / =PZ_Y= of top-level nodes (the
+y axis points down). Without =PZ_TITLE_X/Y= the title is computed from
+the nodes, so it moves when you move the topmost node – fixed
+coordinates prevent that. The title is included in the overview (=O=).
+It cannot be dragged with the mouse yet.
 
-Uzly bez =PZ_X= / =PZ_Y= sa rozmiestnia automaticky.
+The title is as wide as the presentation's content (all nodes together);
+long text wraps and is centered. If the content is narrow, the title will
+have many lines – reduce =PZ_TITLE_SIZE=.
 
-Predvolená šírka: text 360, médiá 480, rámec 1600.
+When the cursor in Emacs is in the file header (the lines before the
+first heading, e.g. =#+TITLE:=), the browser zooms out to the whole
+presentation (if /Follow Emacs/ is on).
 
-** Zmena veľkosti myšou
-V režime úprav vyber uzol – objavia sa tri biele úchopy:
-- pravá hrana: šírka (=PZ_W=)
-- spodná hrana: výška (=PZ_H=)
-- pravý dolný roh: oboje
+* Nodes
+Every Org heading (=*=, =**=, …) is a node. A sub-heading is connected to
+its parent with a “cable”, and its position, scale and rotation are
+*relative to the parent*.
 
-Uzol rastie symetricky okolo stredu, takže jeho poloha ani poloha
-podnadpisov sa nemení. Zápis do org prebehne po pustení myši.
+** Node properties (=:PROPERTIES:=)
+| Property        | Meaning                                                             | How to change with the mouse           |
+|-----------------+---------------------------------------------------------------------+----------------------------------------|
+| =ID=            | identifier (for links); added automatically on edit                 | –                                      |
+| =PZ_X=, =PZ_Y=  | position of the center relative to the parent                       | dragging the node                      |
+| =PZ_SCALE=      | scale relative to the parent (1 = normal)                           | Shift+wheel                            |
+| =PZ_ROT=        | rotation in degrees                                                 | Alt+wheel                              |
+| =PZ_W=          | width                                                               | handle on the right edge / corner      |
+| =PZ_H=          | minimal height (content is never clipped)                           | handle on the bottom edge / corner     |
+| =PZ_TYPE=       | forced type: =text=, =image=, =video=, =youtube=, =vimeo=, =frame=  | –                                      |
+| =PZ_EDGE_STYLE= | style of arrows from links: =arrow=, =dashed=, =curve=, =line=      | click an arrow → menu                  |
+| =PZ_NOEDGE=     | IDs (space-separated) to which no arrow is drawn                    | click an arrow → Hide                  |
+| =PZ_LINKS=      | IDs (space-separated) an arrow points to (outside the text)         | ⊕ from a media node, =org-presi-link=  |
+Nodes without =PZ_X= / =PZ_Y= are placed automatically.
 
-** Tagy
-| Tag          | Efekt                                                        |
-|--------------+--------------------------------------------------------------|
-| =:frame:=    | rámec – veľká skupina; deti vnútri nemajú kábel              |
-| =:hidden:=   | v režime prezentácie sa skryje a preskočí                    |
-| =:notes:=    | podnadpis s poznámkami rečníka pre rodiča (nie je uzlom)     |
-| =:noedges:=  | z uzla sa nekreslia šípky odkazov                            |
-| =:nocable:=  | uzol nemá kábel k rodičovi                                   |
-| =:highlight:= | zvýraznené pozadie                                          |
-| =:dark:=     | tmavý uzol                                                   |
-| =:circle:=   | okrúhly uzol s textom na stred                               |
+Default width: text 360, media 480, frame 1600.
 
-Každý tag sa stane CSS triedou =tag-NAZOV=, takže si vieš dopísať
-vlastné štýly (pozri [[*Vlastné štýly a témy][Vlastné štýly a témy]]).
+** Resizing with the mouse
+In edit mode, select a node – three white handles appear:
+- right edge: width (=PZ_W=)
+- bottom edge: height (=PZ_H=)
+- bottom-right corner: both
 
-** Obsah uzla
-- Text sa renderuje cez ox-html: odstavce, zoznamy, tabuľky, kód, odkazy.
-- *Obrázok v texte:* odkaz na obrázok bez popisu na samostatnom riadku.
-  Cesta môže byť relatívna k org súboru, absolútna alebo s =~=. Veľkosť
-  cez =#+ATTR_HTML:= (inak max. šírka uzla):
+The node grows symmetrically around its center, so neither its position
+nor the positions of its sub-headings change. The Org file is written
+when you release the mouse.
+
+*Font fitted to the size:* a text node with a fixed width and height
+(=PZ_W= + =PZ_H=) always has the largest font at which the whole content
+(title and text) fits in the box – it changes live while dragging.
+- For a text node, dragging even the right edge fixes the height the
+  node currently has (=PZ_H= is written too), so the font always adapts.
+- A bigger box = a bigger font, a narrower one = a smaller font (text wraps).
+- The font never gets smaller than 1/30 of the node width (12 px in a
+  360 px node), so the text stays legible whenever the node fills the
+  screen. If the content does not fit even then, pictures in the text
+  shrink first (down to 40 px in height); if that is still not enough,
+  the node grows taller than =PZ_H=.
+- Applies to text and embedding nodes; images, videos, PDFs and frames
+  (=:frame:=) do not change.
+- While editing text (WYSIWYG) the font stays; it is recomputed after saving.
+- Delete =PZ_H= in Emacs to get the normal font back.
+
+** Tags
+| Tag           | Effect                                                            |
+|---------------+-------------------------------------------------------------------|
+| =:frame:=     | a frame – a large group; children inside it have no cable         |
+| =:hidden:=    | hidden and skipped in presentation mode                           |
+| =:notes:=     | a sub-heading with speaker notes for its parent (not a node)      |
+| =:noedges:=   | no link arrows are drawn from the node                            |
+| =:nocable:=   | the node has no cable to its parent                               |
+| =:highlight:= | highlighted background                                            |
+| =:dark:=      | a dark node                                                       |
+| =:circle:=    | a round node with centered text                                   |
+
+Every tag becomes a CSS class =tag-NAME=, so you can add your own styles
+(see [[*Custom styles and themes][Custom styles and themes]]).
+
+** Node content
+- Text is rendered with ox-html: paragraphs, lists, tables, code, links.
+- *An image in the text:* a link to an image without a description on a
+  line of its own. The path can be relative to the Org file, absolute or
+  with =~=. Size via =#+ATTR_HTML:= (otherwise at most the node width):
   #+begin_example
-  ,**** Hory a mesto
-  Úvodný text.
+  ,**** Mountains and a city
+  Intro text.
 
   ,#+ATTR_HTML: :width 200
   [[file:img/hory.svg]]
 
-  [[file:~/obrazky/mesto.png]]
+  [[file:~/pictures/city.png]]
 
-  Ďalší text.
+  More text.
   #+end_example
-  Odkaz *s popisom* (=[[file:x.png][popis]]=) ostane obyčajným odkazom.
-- LaTeX cez KaTeX: =\( ... \)=, =\[ ... \]=, =$$ ... $$=.
-- Telo tvorené *iba* odkazom na obrázok, video, YouTube alebo Vimeo je
-  mediálny uzol. Videá sa prehrajú až po kliknutí. Odkaz môže byť
-  v zátvorkách aj holý; v tele nesmie byť nič iné:
+  A link *with a description* (=[[file:x.png][description]]=) stays a plain link.
+- LaTeX via KaTeX: =\( ... \)=, =\[ ... \]=, =$$ ... $$=.
+- A body consisting *only* of a link to an image, video, YouTube or Vimeo
+  is a media node. Videos only start playing after a click. The link can
+  be bracketed or bare; nothing else may be in the body:
   #+begin_example
   ,**** Video
   https://www.youtube.com/watch?v=xwqweBa58is
 
-  ,**** Obrázok
+  ,**** Image
   [[file:img/hory.svg]]
   #+end_example
-  Podporované: YouTube (=watch?v==, =youtu.be/=, =shorts/=, =embed/=),
-  Vimeo, lokálne súbory =png jpg gif svg webp avif= a =mp4 m4v webm ogv mov=,
-  obrázky a videá z webu (=https://…png=, =https://…webm= a pod.),
-  PDF (pozri nižšie).
-- Predpona =mpv:= (odkaz pre mpv v Emacse) sa ignoruje, video sa prehrá
-  priamo v uzle: =[[mpv:https://…/video.webm][popis]]=.
-- Stránka súboru na Wikimedia Commons (=commons.wikimedia.org/wiki/File:…=)
-  sa automaticky zmení na samotný súbor.
-- Odkaz musí viesť na *súbor* videa (alebo YouTube/Vimeo), nie na
-  webovú stránku, na ktorej je video vložené.
+  Supported: YouTube (=watch?v==, =youtu.be/=, =shorts/=, =embed/=),
+  Vimeo, local files =png jpg gif svg webp avif= and =mp4 m4v webm ogv mov=,
+  images and videos from the web (=https://…png=, =https://…webm= etc.),
+  PDF (see below).
+- The =mpv:= prefix (a link for mpv in Emacs) is ignored; the video plays
+  right in the node: =[[mpv:https://…/video.webm][description]]=.
+- A file page on Wikimedia Commons (=commons.wikimedia.org/wiki/File:…=)
+  is automatically turned into the file itself.
+- The link must point to the video *file* (or YouTube/Vimeo), not to a
+  web page that embeds the video.
 
-** Webové stránky (náhľad ako obrázok)
-Telo uzla tvorí iba odkaz na webovú stránku (nie na obrázok, video,
-YouTube, Vimeo ani PDF):
+** Web pages (preview as an image)
+The node body is only a link to a web page (not to an image, video,
+YouTube, Vimeo or PDF):
 #+begin_example
-,**** Fonograf
+,**** Phonograph
 https://en.wikipedia.org/wiki/Phonograph
 
-,**** Fonograf
-[[https://en.wikipedia.org/wiki/Phonograph][Wikipédia]]
+,**** Phonograph
+[[https://en.wikipedia.org/wiki/Phonograph][Wikipedia]]
 #+end_example
 
-- Emacs urobí snímku vrchu stránky prehliadačom bez okna (headless)
-  a uloží ju do =/tmp/org-prezi-shots/=. Použije prvý nájdený z: Brave,
-  Chromium, Chrome, potom Firefox. Beží s vlastným dočasným profilom,
-  takže nekoliduje s otvoreným prehliadačom. (qutebrowser snímky bez
-  okna robiť nevie.) Kým sa robí, uzol ukazuje „Načítavam náhľad…“.
-- Náhľad má vždy pomer 16:10, orezaný zhora – aj dlhé stránky (wiki)
-  vyzerajú rovnako.
-- *Otvorenie stránky:* v prezentácii klik na obrázok; v úpravách
-  tlačidlo ↗ v rohu (klik tam slúži na výber a ťahanie).
-- Snímka sa robí iba raz; nový náhľad: =M-x org-prezi-refresh-screenshots=
-  (zmaže všetky a urobia sa znova). =/tmp= sa vymaže pri reštarte.
-- Ak sa snímka nepodarí (stránka sa nenačíta do 45 s, chýba Firefox),
-  uzol ukáže „Náhľad sa nepodaril“ (detaily v bufferi
-  =*org-prezi-screenshot*=); skúsiš znova cez
-  =org-prezi-refresh-screenshots=.
+- Emacs takes a screenshot of the top of the page with a windowless
+  (headless) browser and stores it in =/tmp/org-presi-shots/=. It uses
+  the first one found of: Brave, Chromium, Chrome, then Firefox. It runs
+  with its own temporary profile, so it does not clash with an open
+  browser. (qutebrowser cannot take headless screenshots.) While it
+  runs, the node shows “Loading preview…”.
+- The preview always has a 16:10 ratio, cropped from the top – even long
+  pages (wikis) look the same.
+- *Opening the page:* in presentation mode click the image; in edit mode
+  use the ↗ button in the corner (a click elsewhere selects and drags).
+- The screenshot is taken only once; for a new preview:
+  =M-x org-presi-refresh-screenshots= (deletes all of them and takes them
+  again). =/tmp= is cleared on reboot.
+- If the screenshot fails (the page does not load within 45 s, Firefox is
+  missing), the node shows “Preview failed” (details in the
+  =*org-presi-screenshot*= buffer); try again with
+  =org-presi-refresh-screenshots=.
 
-Nastavenia (=M-x customize-group RET org-prezi=):
-| Premenná                        | Význam                              | Predvolené                 |
-|---------------------------------+-------------------------------------+----------------------------|
-| =org-prezi-screenshot-dir=      | kam sa ukladajú snímky              | =/tmp/org-prezi-shots/=    |
-| =org-prezi-screenshot-size=     | veľkosť okna prehliadača            | =(1280 . 800)=             |
-| =org-prezi-screenshot-function= | funkcia vracajúca príkaz na snímku  | =org-prezi-screenshot-auto= |
-| =org-prezi-chromium-browsers=   | poradie hľadania Chromium prehliadačov | =brave=, =chromium=, … |
+Settings (=M-x customize-group RET org-presi=):
+| Variable                        | Meaning                                 | Default                     |
+|---------------------------------+-----------------------------------------+-----------------------------|
+| =org-presi-screenshot-dir=      | where screenshots are stored            | =/tmp/org-presi-shots/=     |
+| =org-presi-screenshot-size=     | browser window size                     | =(1280 . 800)=              |
+| =org-presi-screenshot-function= | function returning the screenshot command | =org-presi-screenshot-auto= |
+| =org-presi-chromium-browsers=   | search order of Chromium browsers       | =brave=, =chromium=, …      |
 
-Vynútiť konkrétny prehliadač:
+Force a particular browser:
 #+begin_src emacs-lisp
-(setq org-prezi-screenshot-function #'org-prezi-screenshot-chromium) ; Brave
-(setq org-prezi-screenshot-function #'org-prezi-screenshot-firefox)
+(setq org-presi-screenshot-function #'org-presi-screenshot-chromium) ; Brave
+(setq org-presi-screenshot-function #'org-presi-screenshot-firefox)
 #+end_src
 
-** PDF (knihy, články)
-Telo uzla tvorí iba odkaz na PDF; za =::= môže byť úvodná strana:
+** PDF (books, papers)
+The node body is only a link to a PDF; an initial page may follow =::=:
 #+begin_example
-,**** Kniha
-[[file:~/knihy/sicp.pdf::42]]
+,**** Book
+[[file:~/books/sicp.pdf::42]]
 #+end_example
-Funguje aj =pdf:= / =docview:= odkaz alebo =https://…/subor.pdf=.
+A =pdf:= / =docview:= link or =https://…/file.pdf= works too.
 
-*Odkaz =book:=* – cesta je relatívna k premennej =books-directory=
-(nastav si ju v konfigurácii Emacsu):
+*The =book:= link* – the path is relative to the =books-directory=
+variable (set it in your Emacs configuration):
 #+begin_example
-(setq books-directory "~/knihy/")
+(setq books-directory "~/books/")
 
 ,**** SICP
-[[book:programovanie/sicp.pdf::42]]   →  ~/knihy/programovanie/sicp.pdf, strana 42
+[[book:programming/sicp.pdf::42]]   →  ~/books/programming/sicp.pdf, page 42
 #+end_example
-Ak =books-directory= nie je nastavená, cesta sa berie relatívne k org súboru.
+If =books-directory= is not set, the path is relative to the Org file.
 
-- V uzle sa zobrazí strana (pdf.js) a lišta =‹ 42 / 657 › ⛶=.
-- Listovanie: tlačidlá =‹ ›= alebo *↑ / ↓* – platí pre vybraný uzol
-  (úpravy) alebo aktuálny krok (prezentácia). ←/→ a PageUp/PageDown
-  ostávajú na posun prezentácie (aj pre prezentačné ovládače).
-- *⛶* otvorí PDF na celú obrazovku vo vstavanom prehliadači PDF
-  (hľadanie, obsah, zoom, režim prezentácie) na aktuálnej strane.
-  Zavrie sa cez =Esc= alebo =✕=.
-- Strana, na ktorej si skončil, sa pamätá, kým neobnovíš stránku;
-  do org súboru sa nezapisuje. Trvalo ju zmeníš číslom za =::=.
-- Väčšiu stranu dosiahneš šírkou uzla (úchopy, =PZ_W=) alebo =PZ_SCALE=.
-- Celý súbor sa pri prvom zobrazení načíta z Emacsu naraz – pri veľmi
-  veľkých knihách (stovky MB) to chvíľu trvá.
-- =[[id:...]]= odkazy sa vykreslia ako šípky; klik na ne preletí k cieľu.
+- The node shows the page (pdf.js) and a bar =‹ 42 / 657 › ⛶=.
+- Turning pages: the =‹ ›= buttons or *↑ / ↓* – for the selected node
+  (edit mode) or the current step (presentation). ←/→ and
+  PageUp/PageDown still advance the presentation (also for presentation
+  remotes).
+- *⛶* opens the PDF full screen in the built-in PDF viewer (search,
+  outline, zoom, presentation mode) at the current page. Close it with
+  =Esc= or =✕=.
+- The page where you stopped is remembered until you reload the page; it
+  is not written to the Org file. Change it permanently with the number
+  after =::=.
+- Get a bigger page via the node width (handles, =PZ_W=) or =PZ_SCALE=.
+- The whole file is loaded from Emacs at once on first display – with
+  very large books (hundreds of MB) this takes a while.
+- =[[id:...]]= links are drawn as arrows; clicking one flies to the target.
 
-* Ovládanie v prehliadači
-Dva režimy: *Úpravy* a *Prezentácia* (prepína =P= alebo prvé tlačidlo lišty).
+** Content embedded from another file
+A node whose whole text is *a single link to a heading in another Org
+file* pulls all of that content into the presentation:
 
-| Akcia                         | Ovládanie                               |
-|-------------------------------+-----------------------------------------|
-| zoom / posun                  | koliesko / ťahanie pozadia              |
-| presun uzla (s podstromom)    | ťahanie uzla                            |
-| mierka / rotácia uzla         | Shift+koliesko / Alt+koliesko           |
-| šírka / výška uzla            | úchopy na vybranom uzle                 |
-| priblížiť uzol                | dvojklik                                |
-| upraviť text                  | Enter, E, dvojklik na priblížený uzol   |
-| nový podnadpis / súrodenec    | Tab / Shift+Enter                       |
-| nový uzol na mieste           | dvojklik na plátno / do priblíženého rámca |
-| zmazať uzol                   | Delete / Backspace                      |
-| nový odkaz                    | ťahanie úchopu ⊕ alebo Alt+ťahanie      |
-| zmeniť rodiča                 | Shift+ťahanie uzla na nového rodiča     |
-| menu šípky / kábla            | klik na šípku alebo kábel               |
-| režim úpravy / prezentácia    | P                                       |
-| ďalší / predchádzajúci krok   | → alebo medzerník / ←                   |
-| strana PDF ďalej / späť       | ↓ / ↑ (vybraný alebo aktuálny PDF uzol) |
-| PDF na celú obrazovku         | tlačidlo ⛶, zavrieť Esc                 |
-| prehľad                       | O, Esc, Home                            |
-| odkazy / káble zap-vyp        | L / C                                   |
-| sledovať Emacs / poznámky     | F / N                                   |
-
-Klik na uzol presunie kurzor v Emacse, pohyb kurzora v Emacse presunie
-kameru (ak je zapnuté /Sledovať Emacs/).
-
-Poradie prezentácie = poradie nadpisov v org súbore (bez =:hidden:=).
-Zmeníš ho presunom nadpisov v Emacse (napr. =M-↑= / =M-↓=).
-
-** Odkazy a šípky
-- Nový odkaz: ťahaj úchop ⊕ z vybraného uzla na iný uzol (alebo
-  Alt+ťahanie). Na koniec textu sa pridá =[[id:CIEĽ][Nadpis]]=.
-- Klik na šípku: /Prejsť na cieľ/, /Skryť šípku/ (=PZ_NOEDGE=),
-  /Odstrániť odkaz z textu/, štýl šípok (=PZ_EDGE_STYLE=).
-- Klik na kábel: /Skryť kábel/ (tag =:nocable:=).
-
-** Úprava textu (WYSIWYG)
-- otvoriť: Enter / E / dvojklik na priblížený uzol
-- uložiť: =Ctrl+Enter= alebo klik mimo uzla; zrušiť: =Esc=
-- lišta: tučné, kurzíva, podčiarknuté, prečiarknuté, kód, verbatim,
-  odkaz, zoznamy, checkboxy, citácia, vzorec, org blok, späť/znova
-- skratky: =Ctrl+B=, =Ctrl+I=, =Ctrl+U=, =Ctrl+Z=, =Shift+Enter= (zalomenie)
-
-Čo editor nepozná (src bloky, tabuľky, drawery, …), zobrazí ako sivý
-„org“ blok s pôvodným textom. Nezmenené časti sa zapíšu presne tak, ako
-boli. Ak sa text medzitým zmenil v Emacse, zápis sa odmietne (konflikt).
-
-* Statický export
-=M-x org-prezi-export= v org bufferi (server nemusí bežať). Spýta sa na
-priečinok – predvolene =<názov-súboru>-prezi/= vedľa org súboru – a vytvorí:
-
-#+begin_example
-moja-prezi/
-├── index.html    celá aplikácia + prezentácia v jednom súbore (~4 MB)
-└── media/        obrázky, videá, PDF a náhľady webových stránok
-#+end_example
-
-- =index.html= sa otvorí *dvojklikom* (=file://=), bez Emacsu a bez
-  servera. Priečinok môžeš poslať, skopírovať na USB alebo nahrať na
-  web (GitHub Pages a pod.) – vždy celý, aj s =media/=.
-- Export obsahuje iba režim prezentácie: navigácia, prehľad, poznámky,
-  odkazy a káble fungujú, úpravy nie.
-- Skopírujú sa súbory, na ktoré prezentácia odkazuje: médiové uzly,
-  obrázky v texte (relatívne, absolútne, =~=, =book:=), PDF a náhľady
-  webových stránok. Ak sa náhľady ešte robia, export na ne počká
-  (najviac 3 minúty).
-- PDF sa uloží dvakrát: =x.pdf= (zobrazenie na celú obrazovku) a
-  =x.pdf.js= (to isté v base64 pre náhľad v uzle – prehliadač z disku
-  inak PDF načítať nedovolí). Pri veľkých knihách to zaberie miesto.
-- YouTube a Vimeo potrebujú internet (prehrávajú sa z ich serverov).
-- Opakovaný export do toho istého priečinka prepíše =index.html= a
-  =media/= vytvorí nanovo.
-- Šablóna exportu je =web/dist-static/index.html= (=npm run build= ju
-  zostaví spolu s =web/dist=); cesta je v =org-prezi-static-template=.
-
-* Vlastné štýly a témy
-Všetok vzhľad je v [[file:web/src/style.css]]. Po každej zmene CSS treba
-web zostaviť a obnoviť stránku:
-
-#+begin_src sh
-cd web && npm run build    # potom v prehliadači Ctrl+Shift+R
+#+begin_src org
+,* Chapter on baking
+[[id:5c1f…]]                            ← ID of a heading in another file
+,* Recipes
+[[file:~/notes/kitchen.org::*Recipes]]  ← heading by name
+,* Principles
+[[file:kitchen.org::#principles]]       ← heading by CUSTOM_ID
+,* The whole kitchen
+[[file:kitchen.org]]                    ← the whole file
 #+end_src
 
-** Premenné, z ktorých sa skladá vzhľad
-| Premenná         | Čo ovplyvňuje                          |
-|------------------+----------------------------------------|
-| =--bg=           | pozadie plátna                         |
-| =--dot=          | farba mriežky                          |
-| =--grid=         | rozostup mriežky (číslo, px)           |
-| =--dot-size=     | veľkosť pixelu mriežky (číslo, px)     |
-| =--dot-shape=    | =circle= / =square=                     |
-| =--card=         | pozadie uzla                           |
-| =--ink=          | farba textu                            |
-| =--muted=        | tlmený text, citácie                   |
-| =--accent=       | odkazy, šípky, výber                   |
-| =--cable=        | káble rodič → dieťa                    |
-| =--frame=        | farba rámcov                           |
-| =--font=         | písmo textu                            |
-| =--title-font=   | písmo nadpisov uzlov                   |
-| =--radius=       | zaoblenie rohov                        |
-| =--border=       | rámik uzla, napr. =2px solid #000=      |
-| =--shadow=       | tieň uzla                              |
-| =--code-bg=, =--pre-bg= | pozadie kódu                    |
-| =--rule=         | linky tabuliek, citácií                |
-| =--frame-bg=, =--frame-border= | výplň a rámik rámcov     |
-| =--highlight=    | pozadie tagu =:highlight:=              |
+- The node shows the *text* of the target heading (the node's own title
+  stays yours) and a small label =↪ file › heading= below it.
+- The target's *sub-headings* become children of the node – the whole
+  subtree, including images, PDFs, links (arrows between them work) and
+  notes (=:notes:=). Embedded nodes have a dashed border.
+- Embedded content can embed more content (up to depth =4=); a cycle
+  stops with an error shown right in the node.
+- Changes in the source file (in Emacs) show up in the presentation
+  immediately.
+- *Moving, resizing, scaling, rotating, and editing the text and title*
+  of an embedded node are written to the *source file* (=PZ_X=, … live
+  there) – save that file afterwards. The same goes for automatic layout.
+- Adding, deleting, re-parenting and linking embedded nodes is not
+  possible from the browser – do it in the source file.
+- An =[[id:…]]= link to a heading in the /same/ file stays a plain link
+  (an arrow); it is not embedded.
+- =[[id:…]]= is looked up in the org-id database (without scanning
+  disks). If it is not found, the node shows an error – run
+  =M-x org-id-update-id-locations=.
+- The source file is opened in Emacs (a background buffer) if it is not
+  open yet.
 
-** Nová téma
-Na koniec =style.css= pridaj blok a v org súbore ho zvoľ cez
-=#+PROPERTY: PZ_THEME moja=:
+*Moving through embedded content in Emacs:* the content is edited and
+traversed in its home file – the presentation follows you:
+- The cursor in the home file on a heading that is embedded in the
+  presentation focuses the browser on its node (the target heading = the
+  embedding node). Headings that are not embedded do not move the browser.
+- If the same heading is embedded several times, the occurrence you are
+  coming from (the last focused one) is chosen.
+- =M-x org-presi-next= / =M-x org-presi-prev= (with a numeric prefix, N
+  steps) move the cursor to the next / previous node in presentation
+  order – also into the home file of embedded content, in the same
+  window – and focus it in the browser. =:hidden:= nodes are skipped;
+  from the file header =next= starts with the first node.
+
+* Browser controls
+Two modes: *Edit* and *Present* (toggled with =P= or the first toolbar button).
+
+From Emacs: =M-x org-presi-toggle-view= toggles, =M-x org-presi-present=
+and =M-x org-presi-edit= switch to a particular mode. The presentation
+starts with the heading the cursor is in (from the file header, with the
+overview). An open text edit is saved before switching.
+
+| Action                         | Control                                      |
+|--------------------------------+----------------------------------------------|
+| zoom / pan                     | wheel / dragging the background              |
+| move a node (with its subtree) | dragging the node                            |
+| node scale / rotation          | Shift+wheel / Alt+wheel                      |
+| node width / height            | handles on the selected node                 |
+| zoom in on a node              | double-click                                 |
+| edit text                      | Enter, E, double-click a zoomed-in node      |
+| new child / sibling            | Tab / Shift+Enter                            |
+| new node at a spot             | double-click the canvas / a zoomed-in frame  |
+| delete a node                  | Delete / Backspace                           |
+| new link                       | drag the ⊕ handle or Alt+drag                |
+| change parent                  | Shift+drag the node onto the new parent      |
+| arrow / cable menu             | click an arrow or a cable                    |
+| edit / present mode            | P                                            |
+| next / previous step           | → or Space / ←                               |
+| next / previous PDF page       | ↓ / ↑ (selected or current PDF node)         |
+| PDF full screen                | the ⛶ button, close with Esc                 |
+| overview                       | O, Esc, Home                                 |
+| links / cables on-off          | L / C                                        |
+| follow Emacs / notes           | F / N                                        |
+| board (blank screen)           | B, close with B or Esc                       |
+| arrange all nodes              | A or the /Arrange/ button (Edit)             |
+
+Clicking a node moves the cursor in Emacs; moving the cursor in Emacs
+moves the camera (if /Follow Emacs/ is on). The cursor in the file header
+(=#+TITLE:= …) shows the whole presentation.
+
+The active node is always on top, even if other nodes overlap it: the
+selected one (Edit), the current step (Present), the one being edited and
+the one being dragged. It is also above its own sub-headings. The
+exception is a frame (=:frame:=): the whole subtree is raised and the
+children stay above the frame so it does not cover them. Otherwise the
+order follows the heading level (sub-headings above parents). A moved
+node stays selected after release, and so on top. Nothing is written to
+the Org file.
+
+Presentation order = the order of headings in the Org file (without
+=:hidden:=). Change it by moving headings in Emacs (e.g. =M-↑= / =M-↓=).
+
+** Links and arrows
+Any node can be linked to any other (text, image, video, PDF, web,
+frame), except to itself.
+- New link: drag the ⊕ handle from the selected node onto another node
+  (or Alt+drag).
+- From Emacs: =M-x org-presi-link= in the heading the link starts from,
+  then pick the target with completion (all headings except =:notes:=).
+- Where the link is written:
+  - text node: =[[id:TARGET][Title]]= at the end of the text,
+  - media node (image, video, PDF, web): its text must remain a single
+    link, so the target is added to the =PZ_LINKS= property.
+  The target (and with =org-presi-link= also the source) gets an =ID= if
+  it has none. If the link already exists but its arrow is hidden, the
+  arrow is shown again.
+- Clicking an arrow: /Go to target/, /Hide arrow/ (=PZ_NOEDGE=),
+  /Remove link/ (from the text and from =PZ_LINKS=), arrow style (=PZ_EDGE_STYLE=).
+- Clicking a cable: /Hide cable/ (tag =:nocable:=).
+
+** Editing text (WYSIWYG)
+- open: Enter / E / double-click a zoomed-in node
+- save: =Ctrl+Enter= or a click outside the node; cancel: =Esc=
+- toolbar: bold, italic, underline, strikethrough, code, verbatim,
+  link, lists, checkboxes, quote, formula, Org block, undo/redo
+- shortcuts: =Ctrl+B=, =Ctrl+I=, =Ctrl+U=, =Ctrl+Z=, =Shift+Enter= (line break)
+
+Whatever the editor does not know (src blocks, tables, drawers, …) is
+shown as a grey “org” block with the original text. Unchanged parts are
+written exactly as they were. If the text was changed in Emacs in the
+meantime, the write is rejected (conflict).
+
+** Automatic layout
+When nodes are scattered or overlap: =M-x org-presi-arrange= in Emacs, or
+=A= / the /Arrange/ button in the browser (Edit mode, asks for
+confirmation). The nodes move smoothly.
+
+- A left-to-right tree: the parent on the left, its sub-headings in a
+  column to its right, in the order of the Org file. Every subtree has
+  its own band, so nothing overlaps.
+- Several trees (top-level headings) are placed in columns so that the
+  whole roughly has the shape of the screen – the /Overview/ (=O=) shows
+  all of it.
+- Node scale (=PZ_SCALE=) and rotation (=PZ_ROT=) are kept; gaps adapt
+  to the node sizes. The node sizes used are those seen up close (with
+  the title and loaded images).
+- Frame (=:frame:=): what is inside it does not move relative to it – the
+  whole frame moves as one block; sub-headings outside the frame go to
+  its right. Overlaps /inside/ a frame are not resolved.
+- A presentation title at a fixed place (=PZ_TITLE_X= / =PZ_TITLE_Y=) is
+  not covered; nodes are placed below it.
+- =PZ_X= / =PZ_Y= of all nodes are written (nodes without an =ID= get one).
+  It can be undone in Emacs (=undo=); you save yourself.
+
+The layout is computed by the browser (only it knows the real node
+sizes), so one must be connected. If several tabs are open, only the
+first answer is written.
+
+** Board (writing on a blank screen)
+A second layer above the presentation: the whole screen (including the
+toolbar) is covered with the background color of the current theme (or
+=PZ_BG=), without the dot grid.
+
+=M-x org-presi-board= in Emacs:
+- turns on the board and opens a minibuffer with the prompt
+  =Board (C-k . back):=,
+- whatever you type shows up on the screen immediately in a large font,
+- the blinking cursor appears only after the first character (an empty
+  board is really empty); the blink rate is =org-presi-board-blink= –
+  seconds per one on + off, default =1.1=; =nil= or =0= = the cursor does
+  not blink, e.g. =(setq org-presi-board-blink 0.6)=,
+- the font shrinks / grows with the amount of text and the text wraps in
+  a wide column (88 % of the screen width),
+- =RET= = new line, =M-p= / =M-n= = previous boards from history,
+- =C-k .= (or =C-g=) = back to the presentation, exactly where you left
+  off (neither the camera nor the step changes),
+- =C-k C-k= = the original =C-k= (kill to end of line).
+
+Every board starts empty. While the board is on, keys in the browser do
+not move the presentation. A browser connected later gets it too.
+
+In the browser itself (also in the static export) =B= turns on an empty
+board without text – e.g. to “black out” the screen. Close it with =B=
+or =Esc=.
+
+* Regular export of an Org file (PDF, HTML, ODT …)
+When org-presi is loaded, *every* export of any Org file (=C-c C-e=,
+e.g. =l p= to PDF) gets what you see in the presentation.
+=org-presi-mode= need not be running. Only the copy the exporter makes is
+modified – your file stays unchanged.
+
+A heading whose whole text is a single link becomes, in the export:
+| Link                                      | In the document                                   |
+|-------------------------------------------+---------------------------------------------------|
+| video (file, URL to =.mp4= …)             | a frame from the video (1st second) + link        |
+| YouTube / Vimeo                           | video thumbnail + link                            |
+| PDF / =book:= (also =::page=)             | an image of that page + link                      |
+| web page                                  | screenshot (as in the presentation) + link        |
+| embedded content (=[[id:…]]=, =file:…::*=) | the text of the target heading and all its sub-headings |
+
+- Embedded content is inserted as normal sub-sections (with a shifted
+  level), recursively including further embedded content (up to depth 4,
+  no cycles); relative image paths are fixed.
+- For PDF (LaTeX), images LaTeX cannot include (SVG, WebP, GIF, AVIF,
+  images from the web) are converted / downloaded to PNG.
+- Previews are stored in =org-presi-export-cache-dir= and reused; they
+  are regenerated when the video / PDF changes.
+- Tools: =ffmpeg= (videos), =pdftoppm= (PDF), =rsvg-convert= /
+  =magick= / =inkscape= (SVG …), =curl= (YouTube, Vimeo, web images), a
+  browser as for web previews. Whatever is missing stays just a link.
+- The first export with web pages or videos takes a while (screenshots, frames).
+- To turn it off: =(setq org-presi-export-previews nil)=.
+
+* Static export
+=M-x org-presi-export= in an Org buffer (the server need not be running).
+It asks for a folder – by default =<file-name>-presi/= next to the Org
+file – and creates:
+
+#+begin_example
+my-talk-presi/
+├── index.html    the whole app + presentation in one file (~4 MB)
+└── media/        images, videos, PDFs and web page previews
+#+end_example
+
+- =index.html= opens with a *double-click* (=file://=), without Emacs and
+  without a server. You can send the folder, copy it to a USB stick or
+  upload it to the web (GitHub Pages etc.) – always the whole folder,
+  including =media/=.
+- The export contains only presentation mode: navigation, overview,
+  notes, links and cables work, editing does not.
+- The files the presentation refers to are copied: media nodes, images
+  in the text (relative, absolute, =~=, =book:=), PDFs and web page
+  previews. If previews are still being made, the export waits for them
+  (at most 3 minutes).
+- A PDF is stored twice: =x.pdf= (full-screen viewing) and =x.pdf.js=
+  (the same in base64 for the in-node preview – a browser does not allow
+  loading a PDF from disk otherwise). With large books this takes space.
+- YouTube and Vimeo need the internet (they play from their servers).
+- Exporting again to the same folder overwrites =index.html= and
+  recreates =media/=.
+- The export template is =web/dist-static/index.html= (=npm run build=
+  builds it together with =web/dist=); its path is in
+  =org-presi-static-template=.
+
+* Custom styles and themes
+All of the look is in [[file:web/src/style.css]]. After every CSS change,
+rebuild the web part and reload the page:
+
+#+begin_src sh
+cd web && npm run build    # then Ctrl+Shift+R in the browser
+#+end_src
+
+** Variables the look is built from
+| Variable                       | What it affects                    |
+|--------------------------------+------------------------------------|
+| =--bg=                         | canvas background                  |
+| =--dot=                        | grid color                         |
+| =--grid=                       | grid spacing (number, px)          |
+| =--dot-size=                   | grid pixel size (number, px)       |
+| =--dot-shape=                  | =circle= / =square=                |
+| =--card=                       | node background                    |
+| =--ink=                        | text color                         |
+| =--muted=                      | muted text, quotes                 |
+| =--accent=                     | links, arrows, selection           |
+| =--cable=                      | parent → child cables              |
+| =--frame=                      | frame color                        |
+| =--font=                       | text font                          |
+| =--title-font=                 | node title font                    |
+| =--radius=                     | corner rounding                    |
+| =--border=                     | node border, e.g. =2px solid #000= |
+| =--shadow=                     | node shadow                        |
+| =--code-bg=, =--pre-bg=        | code background                    |
+| =--rule=                       | table and quote lines              |
+| =--frame-bg=, =--frame-border= | frame fill and border              |
+| =--highlight=                  | background of the =:highlight:= tag |
+
+** A new theme
+Add a block at the end of =style.css= and select it in the Org file with
+=#+PROPERTY: PZ_THEME mine=:
 
 #+begin_src css
-:root[data-theme="moja"] {
+:root[data-theme="mine"] {
   --bg: #fafafa; --dot: #dddddd; --card: #ffffff; --ink: #222222;
   --accent: #d6336c; --radius: 6px; --border: 2px solid #222222;
   --shadow: none; --grid: 30; --dot-size: 2; --dot-shape: square;
 }
 #+end_src
 
-** Vlastný štýl pre tag
+** A custom style for a tag
 #+begin_src css
 .node.tag-warning { background: #ffe3e3; border: 3px solid #e03131; }
 #+end_src
-Potom v org: =* Pozor :warning:=.
+Then in Org: =* Watch out :warning:=.
 
-* Riešenie problémov
-- *Zmena v =org-prezi.el= sa neprejavila:* =M-x load-file= na
-  =elisp/org-prezi.el=, potom vypni a zapni =org-prezi-mode=.
-- *Zmena v CSS/JS sa neprejavila:* =npm run build= vo =web/= a v
-  prehliadači =Ctrl+Shift+R=.
-- *Overenie, čo Emacs posiela:* otvor http://127.0.0.1:8090/api/state –
-  nájdeš tam =settings= (nastavenia z hlavičky), =docTitle= a uzly.
-- *Pozadie je celé jednofarebné ako mriežka:* =PZ_DOT= je rovnako veľký
-  ako =PZ_GRID=; zmenši =PZ_DOT=.
-- *Odpojené od Emacsu:* Emacs musí bežať s =org-prezi-mode= zapnutým;
-  stránka sa pripojí sama znova.
+* Troubleshooting
+- *A change in =org-presi.el= did not take effect:* =M-x load-file= on
+  =elisp/org-presi.el=, then turn =org-presi-mode= off and on.
+- *A change in CSS/JS did not take effect:* =npm run build= in =web/= and
+  =Ctrl+Shift+R= in the browser.
+- *Checking what Emacs sends:* open http://127.0.0.1:8090/api/state –
+  you will find =settings= (settings from the header), =docTitle= and the
+  nodes there.
+- *The whole background is a single color like the grid:* =PZ_DOT= is as
+  large as =PZ_GRID=; reduce =PZ_DOT=.
+- *Disconnected from Emacs:* Emacs must be running with =org-presi-mode=
+  on; the page reconnects by itself.
 
-* Vývoj
+* Development
 #+begin_src sh
 cd web && npm install
-npm run dev     # hot reload, API sa preposiela do Emacsu na :8090
-npm run build   # zostaví web/dist (servíruje Emacs) a web/dist-static (šablóna exportu)
-npm test        # testy prevodu org <-> editor
+npm run dev     # hot reload, the API is proxied to Emacs on :8090
+npm run build   # builds web/dist (served by Emacs) and web/dist-static (the export template)
+npm test        # tests of the org <-> editor conversion
 #+end_src
 
-Súbory:
-- [[file:elisp/org-prezi.el]] – server, čítanie org, zápis zmien
-- [[file:web/src/main.ts]] – plátno, ovládanie, nastavenia, témy
-- [[file:web/src/style.css]] – vzhľad a témy
+Files:
+- [[file:elisp/org-presi.el]] – server, reading Org, writing changes
+- [[file:web/src/main.ts]] – canvas, controls, settings, themes
+- [[file:web/src/style.css]] – look and themes
 - [[file:web/src/editor.ts]], [[file:web/src/org.ts]] – WYSIWYG editor
