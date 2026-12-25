@@ -8,6 +8,9 @@ it yourself, undo works).
 A complete overview of every option (themes, background, title,
 properties, tags, controls, custom styles): [[file:MANUAL.org]].
 
+[[file:video-github.mp4][video-github.mp4]]
+
+
 * Installation
 No other packages are needed. The web part is already built in =web/dist=.
 
