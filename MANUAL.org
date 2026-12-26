@@ -6,6 +6,11 @@ This file is updated with every new feature. A shorter introduction is in
 [[file:README.org]].
 
 * Quick start
+:PROPERTIES:
+:ID:       83009cf9-0ecf-4b43-8b98-6d1fb769c46c
+:PS_X:     -2010
+:PS_Y:     -2567
+:END:
 1. In your Emacs configuration:
    #+begin_src emacs-lisp
    (add-to-list 'load-path "~/Library/org/el/org-presi/elisp")
@@ -22,6 +27,11 @@ Demo: [[file:examples/demo.org]] – a showcase of every feature (it embeds
 [[file:examples/embedded.org]]).
 
 ** Emacs settings (=M-x customize-group RET org-presi=)
+:PROPERTIES:
+:ID:       6f3183bc-ef5c-454a-bfe8-db62fc344e32
+:PS_X:     540
+:PS_Y:     0
+:END:
 | Variable                     | Meaning                                    | Default                 |
 |------------------------------+--------------------------------------------+-------------------------|
 | =org-presi-port=             | port of the local server                   | =8090=                  |
@@ -54,6 +64,11 @@ Other variables: =org-presi-screenshot-*= (see [[*Web pages (preview as an image
 =books-directory= (see [[*PDF (books, papers)][PDF]]).
 
 * Presentation-wide settings (file header)
+:PROPERTIES:
+:ID:       a8c36792-1302-4e9c-a918-1e4625e9da43
+:PS_X:     -2010
+:PS_Y:     1036
+:END:
 They are written *before the first heading* (=*=). Both forms are equivalent:
 
 #+begin_example
@@ -66,10 +81,16 @@ need to save). Colors: any CSS notation – =#1e2230=, =rgb(30 34 48)=,
 =navy=, …
 
 ** Complete example
+:PROPERTIES:
+:ID:       1f3e8dad-b250-455e-a78a-2c6e10ce1d0e
+:PS_X:     540
+:PS_Y:     -2264
+:END:
 #+begin_example
 #+TITLE: My presentation
 #+PROPERTY: PS_THEME dark
 #+PROPERTY: PS_RADIUS 0
+#+PROPERTY: PS_MARGIN 3%
 #+PROPERTY: PS_BG #101418
 #+PROPERTY: PS_FG #2c3440
 #+PROPERTY: PS_GRID 32 16
@@ -81,6 +102,11 @@ need to save). Colors: any CSS notation – =#1e2230=, =rgb(30 34 48)=,
 #+end_example
 
 ** Theme (=PS_THEME=)
+:PROPERTIES:
+:ID:       4ecb9468-0524-4891-a9c7-01494099910c
+:PS_X:     540
+:PS_Y:     -1388
+:END:
 A theme changes colors, node corners, borders, shadows, the font and the
 default grid all at once. Other =PS_*= settings take precedence over the
 theme, so you can fine-tune it further.
@@ -107,10 +133,37 @@ presented). Note: if the header has =PS_BG= / =PS_FG=, those take
 precedence over the theme's colors.
 
 ** Node corners (=PS_RADIUS=)
+:PROPERTIES:
+:ID:       610b7011-6be5-4df9-8fc3-c34ca157f675
+:PS_X:     540
+:PS_Y:     -611
+:END:
 Corner rounding in px, independent of the theme. =0= = square corners.
 Frames (=:frame:=) have double the rounding.
 
+** Margin around a zoomed-in node (=PS_MARGIN=)
+:PROPERTIES:
+:ID:       74cff88f-7208-4b01-a089-bab612e17dc7
+:PS_X:     540
+:PS_Y:     -230
+:END:
+A node the camera zooms in on (a presentation step, a click, following
+Emacs) fills the browser window: it is as large as possible with this
+margin on its tighter side (on the other side the margin is larger).
+- pixels: =#+PS_MARGIN: 40=
+- a percentage of the smaller side of the window: =#+PS_MARGIN: 3%=
+- default: =5%=; =0= = the node touches the window edge.
+
+When the window changes size, the node the camera is on (or the
+overview) fills it again, and frames are arranged anew for its shape.
+The toolbar at the top is not counted as free space.
+
 ** Background and grid
+:PROPERTIES:
+:ID:       50323793-5d86-4f9b-bd53-9510ed56260d
+:PS_X:     540
+:PS_Y:     532
+:END:
 | Setting        | Meaning                                                              | Default          |
 |----------------+----------------------------------------------------------------------+------------------|
 | =PS_BG=        | background color                                                     | from the theme   |
@@ -129,6 +182,11 @@ Ideas:
 - plain background: =PS_GRID none=
 
 ** Presentation title on the canvas
+:PROPERTIES:
+:ID:       c32a3bd5-6242-4943-9a08-90d434aacda1
+:PS_X:     540
+:PS_Y:     1738
+:END:
 The text is taken from =#+TITLE:=. Without =#+TITLE= no title is shown.
 
 | Setting          | Meaning                                                 | Default              |
@@ -155,11 +213,23 @@ first heading, e.g. =#+TITLE:=), the browser zooms out to the whole
 presentation (if /Follow Emacs/ is on).
 
 * Nodes
+:PROPERTIES:
+:ID:       336be678-ed35-4bb9-92a6-bcdbe8eb24bc
+:PS_X:     -850
+:PS_Y:     0
+:END:
 Every Org heading (=*=, =**=, …) is a node. A sub-heading is connected to
 its parent with a “cable”, and its position, scale and rotation are
 *relative to the parent*.
 
 ** Node properties (=:PROPERTIES:=)
+:PROPERTIES:
+:ID:       785375e0-4044-4959-a88d-25286d581ae7
+:PS_X:     540
+:PS_Y:     -4822
+:PS_W:     1820
+:PS_H:     2014
+:END:
 | Property        | Meaning                                                             | How to change with the mouse           |
 |-----------------+---------------------------------------------------------------------+----------------------------------------|
 | =ID=            | identifier (for links); added automatically on edit                 | –                                      |
@@ -187,6 +257,11 @@ the whole canvas – see the presentation settings.)
 Default width: text 360, media 480, frame 1600.
 
 ** Resizing with the mouse
+:PROPERTIES:
+:ID:       3aedd6a6-d053-4575-a457-1bda272a019c
+:PS_X:     540
+:PS_Y:     -3124
+:END:
 In edit mode, select a node – three white handles appear:
 - right edge: width (=PS_W=)
 - bottom edge: height (=PS_H=)
@@ -215,9 +290,16 @@ when you release the mouse.
 - Delete =PS_H= in Emacs to get the normal font back.
 
 ** Tags
+:PROPERTIES:
+:ID:       dc791380-39a0-4f5e-b978-afc1d9356d81
+:PS_X:     540
+:PS_Y:     -2067
+:PS_W:     759
+:PS_H:     795
+:END:
 | Tag           | Effect                                                            |
 |---------------+-------------------------------------------------------------------|
-| =:frame:=     | a frame – a large group; children inside it have no cable         |
+| =:frame:=     | a frame – its whole subtree is laid out inside it and shown in one step (see [[*Frames][Frames]]) |
 | =:hidden:=    | hidden and skipped in presentation mode                           |
 | =:notes:=     | a sub-heading with speaker notes for its parent (not a node)      |
 | =:noedges:=   | no link arrows are drawn from the node                            |
@@ -230,6 +312,13 @@ Every tag becomes a CSS class =tag-NAME=, so you can add your own styles
 (see [[*Custom styles and themes][Custom styles and themes]]).
 
 ** Node content
+:PROPERTIES:
+:ID:       69e0aec2-2167-4a3e-931d-ce5054c54e6b
+:PS_X:     540
+:PS_Y:     -463
+:PS_W:     1901
+:PS_H:     2277
+:END:
 - Text is rendered with ox-html: paragraphs, lists, tables, code, links.
 - *An image in the text:* a link to an image without a description on a
   line of its own. The path can be relative to the Org file, absolute or
@@ -287,6 +376,13 @@ Every tag becomes a CSS class =tag-NAME=, so you can add your own styles
   web page that embeds the video.
 
 ** Web pages (preview as an image)
+:PROPERTIES:
+:ID:       27f7b96b-53c2-4489-81a2-aeb73fc16a2b
+:PS_X:     540
+:PS_Y:     1594
+:PS_W:     1653
+:PS_H:     1699
+:END:
 The node body is only a link to a web page (not to an image, video,
 YouTube, Vimeo or PDF):
 #+begin_example
@@ -330,6 +426,13 @@ Force a particular browser:
 #+end_src
 
 ** PDF (books, papers)
+:PROPERTIES:
+:ID:       a0a12148-4e51-4f8e-9c97-a1b0dd51ae97
+:PS_X:     540
+:PS_Y:     3127
+:PS_W:     789
+:PS_H:     1267
+:END:
 The node body is only a link to a PDF; an initial page may follow =::=:
 #+begin_example
 ,**** Book
@@ -364,6 +467,13 @@ If =books-directory= is not set, the path is relative to the Org file.
 - =[[id:...]]= links are drawn as arrows; clicking one flies to the target.
 
 ** Content embedded from another file
+:PROPERTIES:
+:ID:       b7be01aa-25d0-478e-8141-087d5f745a9e
+:PS_X:     540
+:PS_Y:     4836
+:PS_W:     1023
+:PS_H:     1987
+:END:
 A node whose whole text is *a single link to a heading in another Org
 file* pulls all of that content into the presentation:
 
@@ -414,6 +524,11 @@ traversed in its home file – the presentation follows you:
   from the file header =next= starts with the first node.
 
 * Browser controls
+:PROPERTIES:
+:ID:       98e9482f-ac62-4e16-9f0b-6c686a7c0913
+:PS_X:     310
+:PS_Y:     -883
+:END:
 Two modes: *Edit* and *Present* (toggled with =P= or the first toolbar button).
 
 From Emacs: =M-x org-presi-toggle-view= toggles, =M-x org-presi-present=
@@ -453,15 +568,62 @@ The active node is always on top, even if other nodes overlap it: the
 selected one (Edit), the current step (Present), the one being edited and
 the one being dragged. It is also above its own sub-headings. The
 exception is a frame (=:frame:=): the whole subtree is raised and the
-children stay above the frame so it does not cover them. Otherwise the
+nodes inside stay above the frame so it does not cover them. Otherwise the
 order follows the heading level (sub-headings above parents). A moved
 node stays selected after release, and so on top. Nothing is written to
 the Org file.
 
 Presentation order = the order of headings in the Org file (without
-=:hidden:=). Change it by moving headings in Emacs (e.g. =M-↑= / =M-↓=).
+=:hidden:= and without what is inside a frame – a frame is one step with
+all its content). Change it by moving headings in Emacs (e.g. =M-↑= / =M-↓=).
+
+** Frames
+:PROPERTIES:
+:ID:       396a7d46-e82c-42e5-905c-346f666facd4
+:PS_X:     540
+:PS_Y:     -1817
+:END:
+A heading tagged =:frame:= is a container: *its whole subtree* (children,
+their children, …) is laid out inside it automatically and shown at once,
+in a single presentation step.
+
+- The arrangement is chosen so that the frame, fitted to the screen, shows
+  its content as large as possible (as little empty space as possible for
+  the shape of the screen). Rows or columns are decided at every level:
+  e.g. a big picture on the left and a column of short texts beside it.
+- Org order is kept: the nodes read left to right, top to bottom.
+- A node with sub-headings stays together with them: it is above or left
+  of its own sub-headings (the hierarchy is shown by the arrangement
+  alone, without cables).
+- Nodes are not scaled against each other, so the text has the same size
+  everywhere; =PS_SCALE= of a node inside still makes it larger or smaller.
+- Text and media nodes without =PS_W= / =PS_H= get the width that suits
+  the arrangement best (narrower and taller or wider and lower).
+- =PS_X=, =PS_Y= and =PS_ROT= of nodes inside a frame are ignored.
+- The frame gets the size of its content. With both =PS_W= and =PS_H= it
+  keeps that size and its content is scaled to fill it.
+- A frame inside a frame is a box around its own content.
+- =:hidden:= nodes are left out of the arrangement in presentation mode
+  (in edit mode they are shown, dimmed).
+- Presentation: the frame is one step; clicking a node inside it zooms in
+  on it (the step stays). The notes panel shows the notes of the frame
+  and of everything inside it. =org-presi-next= / =org-presi-prev= in
+  Emacs skip what is inside a frame as well.
+- Editing: dragging a node inside a frame onto a sibling puts it in that
+  sibling's place in the Org order (and so in the frame); Shift+drag still
+  moves it under another parent. =Tab=, =Shift+Enter= and double-clicking
+  the frame add nodes that the frame places itself.
+- When the content changes (text, a loaded picture, a different window
+  shape) the frame is arranged again; a new arrangement replaces the
+  current one only when it is clearly better, so nothing jumps while you
+  type. Nothing of this is written to the Org file.
 
 ** Links and arrows
+:PROPERTIES:
+:ID:       e57aeb02-b7df-4b74-accd-615ab8d68751
+:PS_X:     540
+:PS_Y:     -509
+:END:
 Any node can be linked to any other (text, image, video, PDF, web,
 frame), except to itself.
 - New link: drag the ⊕ handle from the selected node onto another node
@@ -480,6 +642,11 @@ frame), except to itself.
 - Clicking a cable: /Hide cable/ (tag =:nocable:=).
 
 ** Editing text (WYSIWYG)
+:PROPERTIES:
+:ID:       3073d678-8793-451b-af8f-14ab510208e3
+:PS_X:     540
+:PS_Y:     233
+:END:
 - open: Enter / E / double-click a zoomed-in node
 - save: =Ctrl+Enter= or a click outside the node; cancel: =Esc=
 - toolbar: bold, italic, underline, strikethrough, code, verbatim,
@@ -492,6 +659,11 @@ written exactly as they were. If the text was changed in Emacs in the
 meantime, the write is rejected (conflict).
 
 ** Automatic layout
+:PROPERTIES:
+:ID:       64c919c8-34c4-4821-a587-8c53517c1d55
+:PS_X:     540
+:PS_Y:     1023
+:END:
 When nodes are scattered or overlap: =M-x org-presi-arrange= in Emacs, or
 =A= / the /Arrange/ button in the browser (Edit mode, asks for
 confirmation). The nodes move smoothly.
@@ -505,9 +677,8 @@ confirmation). The nodes move smoothly.
 - Node scale (=PS_SCALE=) and rotation (=PS_ROT=) are kept; gaps adapt
   to the node sizes. The node sizes used are those seen up close (with
   the title and loaded images).
-- Frame (=:frame:=): what is inside it does not move relative to it – the
-  whole frame moves as one block; sub-headings outside the frame go to
-  its right. Overlaps /inside/ a frame are not resolved.
+- Frame (=:frame:=): it moves as one block with all its content (which
+  the frame arranges itself, see [[*Frames][Frames]]).
 - A presentation title at a fixed place (=PS_TITLE_X= / =PS_TITLE_Y=) is
   not covered; nodes are placed below it.
 - =PS_X= / =PS_Y= of all nodes are written (nodes without an =ID= get one).
@@ -518,6 +689,11 @@ sizes), so one must be connected. If several tabs are open, only the
 first answer is written.
 
 ** Board (writing on a blank screen)
+:PROPERTIES:
+:ID:       fdb56b6c-8d2b-4f6a-bf74-850631e668b5
+:PS_X:     540
+:PS_Y:     2099
+:END:
 A second layer above the presentation: the whole screen (including the
 toolbar) is covered with the background color of the current theme (or
 =PS_BG=), without the dot grid.
@@ -545,6 +721,11 @@ board without text – e.g. to “black out” the screen. Close it with =B=
 or =Esc=.
 
 * Regular export of an Org file (PDF, HTML, ODT …)
+:PROPERTIES:
+:ID:       87033849-2e50-405b-a0e0-fe6c02b445ac
+:PS_X:     310
+:PS_Y:     2777
+:END:
 When org-presi is loaded, *every* export of any Org file (=C-c C-e=,
 e.g. =l p= to PDF) gets what you see in the presentation.
 =org-presi-mode= need not be running. Only the copy the exporter makes is
@@ -573,6 +754,11 @@ A heading whose whole text is a single link becomes, in the export:
 - To turn it off: =(setq org-presi-export-previews nil)=.
 
 * Static export
+:PROPERTIES:
+:ID:       c748bd8b-906e-43f6-9265-1e680e589a14
+:PS_X:     1470
+:PS_Y:     -1805
+:END:
 =M-x org-presi-export= in an Org buffer (the server need not be running).
 It asks for a folder – by default =<file-name>-presi/= next to the Org
 file – and creates:
@@ -604,6 +790,11 @@ my-talk-presi/
   =org-presi-static-template=.
 
 * Custom styles and themes
+:PROPERTIES:
+:ID:       ebb20312-7fae-4dde-be30-f539d1a4eca6
+:PS_X:     1470
+:PS_Y:     -140
+:END:
 All of the look is in [[file:web/src/style.css]]. After every CSS change,
 rebuild the web part and reload the page:
 
@@ -612,6 +803,11 @@ cd web && npm run build    # then Ctrl+Shift+R in the browser
 #+end_src
 
 ** Variables the look is built from
+:PROPERTIES:
+:ID:       acca76ad-43df-4e52-9fcd-15017ae2a661
+:PS_X:     540
+:PS_Y:     -296
+:END:
 | Variable                       | What it affects                    |
 |--------------------------------+------------------------------------|
 | =--bg=                         | canvas background                  |
@@ -636,6 +832,11 @@ cd web && npm run build    # then Ctrl+Shift+R in the browser
 | =--highlight=                  | background of the =:highlight:= tag |
 
 ** A new theme
+:PROPERTIES:
+:ID:       46d5f123-f90d-4dad-98e8-a5c12f79cafe
+:PS_X:     540
+:PS_Y:     428
+:END:
 Add a block at the end of =style.css= and select it in the Org file with
 =#+PROPERTY: PS_THEME mine=:
 
@@ -648,12 +849,22 @@ Add a block at the end of =style.css= and select it in the Org file with
 #+end_src
 
 ** A custom style for a tag
+:PROPERTIES:
+:ID:       8c12af77-9a4c-46ac-822c-ebeb7b1405ce
+:PS_X:     540
+:PS_Y:     724
+:END:
 #+begin_src css
 .node.tag-warning { background: #ffe3e3; border: 3px solid #e03131; }
 #+end_src
 Then in Org: =* Watch out :warning:=.
 
 * Troubleshooting
+:PROPERTIES:
+:ID:       bf74c36d-118f-414d-ac3b-21ed97cea7f1
+:PS_X:     1470
+:PS_Y:     1326
+:END:
 - *Nodes lost their positions / settings are ignored after an update:*
   the properties used to be called =PZ_*= and are now =PS_*=. Run
   =M-x org-presi-migrate-properties= in the old file (it renames =:PZ_X:=,
@@ -672,6 +883,11 @@ Then in Org: =* Watch out :warning:=.
   on; the page reconnects by itself.
 
 * Development
+:PROPERTIES:
+:ID:       2eca61ee-25dd-4f28-b96a-1d507845021e
+:PS_X:     1470
+:PS_Y:     2190
+:END:
 #+begin_src sh
 cd web && npm install
 npm run dev     # hot reload, the API is proxied to Emacs on :8090

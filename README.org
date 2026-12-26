@@ -1,4 +1,5 @@
 #+TITLE: org-presi
+#+PS_THEME: minimal
 
 Zoomable Prezi-style presentations from an Org file. Every heading is a
 node on an infinite canvas in the browser. Emacs is the single source of
@@ -41,7 +42,8 @@ Nodes without a position are placed automatically. A node without an
 =ID= gets one on its first edit from the browser.
 
 * Tags
-- =:frame:= a frame (children inside it draw no cable)
+- =:frame:= a frame: its whole subtree is arranged inside it automatically
+  and shown at once, in one presentation step
 - =:hidden:= skipped in the presentation
 - =:notes:= a sub-heading with speaker notes for its parent
 - =:noedges:= no arrows from links, =:nocable:= no cable to the parent
@@ -55,11 +57,16 @@ Nodes without a position are placed automatically. A node without an
   to the target.
 
 * Creating and deleting nodes
+:PROPERTIES:
+:ID:       6a8b3523-e130-46cf-9563-4666f9cfe45e
+:PS_X:     -1403.111
+:PS_Y:     -3.889
+:END:
 In edit mode:
 - =Tab=: a new sub-heading of the selected node (next to its last child)
 - =Shift+Enter=: a new sibling right after the selected node
 - double-click on an empty canvas: a new top-level heading at that spot
-- double-click inside a zoomed-in frame (outside its title): a new sub-heading of the frame at that spot
+- double-click inside a zoomed-in frame (outside its title): a new sub-heading of the frame (the frame places it)
 - =Delete= / =Backspace=: delete the selected node with its subtree (after confirmation)
 - the /+ Child/, /+ Sibling/ and /Delete/ buttons in the toolbar
 
@@ -70,6 +77,11 @@ zoomed out it gets a =PS_SCALE= so that it has a reasonable size.
 Deleting can be undone in Emacs with =undo=.
 
 * Links and moving under another parent
+:PROPERTIES:
+:ID:       6962892c-0522-4ffe-b1b8-d32d003c88f3
+:PS_W:     1100
+:PS_H:     1156
+:END:
 - *New link:* select a node and drag the blue ⊕ handle (at the right
   edge) onto another node, or drag the node with =Alt= held. A
   =[[id:TARGET][Target title]]= is appended to the source node's text (the

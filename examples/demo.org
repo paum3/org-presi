@@ -5,7 +5,7 @@
 #+PROPERTY: PS_GRID 30
 #+PROPERTY: PS_DOT 2
 #+PROPERTY: PS_DOT_SHAPE square
-#+PROPERTY: PS_TITLE_SIZE 200
+#+PROPERTY: PS_TITLE_SbeginIZE 200
 #+PROPERTY: PS_TITLE_COLOR #e0a400
 #+PROPERTY: PS_TITLE_X 0
 #+PROPERTY: PS_TITLE_Y -600
@@ -337,8 +337,8 @@ that heading and its whole subtree – edits go back to that file.
 * Frame with details :frame:
 :PROPERTIES:
 :ID:       demo-ramec
-:PS_X:     4000
-:PS_Y:     1700
+:PS_X:     3962.343
+:PS_Y:     1681.171
 :PS_W:     1500
 :PS_H:     1100
 :END:
@@ -349,9 +349,11 @@ that heading and its whole subtree – edits go back to that file.
 :PS_X:     -380
 :PS_Y:     0
 :PS_SCALE: 0.8
+:PS_W:     206
+:PS_H:     119
 :END:
-A frame (=:frame:=) groups nodes: its children have no cables and the
-whole frame moves as one block. Double-click inside to add a node.
+A frame (=:frame:=) arranges its whole subtree inside itself and shows it
+in one step. Double-click inside to add a node.
 
 ** Detail B
 :PROPERTIES:
@@ -359,6 +361,8 @@ whole frame moves as one block. Double-click inside to add a node.
 :PS_X:     380
 :PS_Y:     -80
 :PS_SCALE: 0.8
+:PS_W:     86
+:PS_H:     124
 :END:
 Zoom in on the small node below – nodes can be nested at any scale.
 

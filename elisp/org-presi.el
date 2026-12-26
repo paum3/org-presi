@@ -18,7 +18,8 @@
 ;;   PS_NOEDGE      space separated IDs whose links draw no edge
 ;;
 ;; Sub-headings are connected to their parent with a cable.  Links of the
-;; form [[id:...]] in a node's text are drawn as edges.  Tags: :frame:,
+;; form [[id:...]] in a node's text are drawn as edges.  Tags: :frame:
+;; (everything below it is laid out inside it and shown in one step),
 ;; :hidden:, :noedges:, :nocable:, :notes: (speaker notes of the parent).
 ;;
 ;; Emacs is the single source of truth.  A tiny HTTP server built into
@@ -783,6 +784,16 @@ IDs to titles.  Return (NODES . NOTES), NODES in order; each node carries
           (plist-put n :idmap map))))
     (cons (nreverse nodes) notes)))
 
+(defun org-presi--in-frame-p (node byid)
+  "Non-nil if NODE lies inside a frame (one of its ancestors is a frame).
+BYID maps node ids to node plists."
+  (let ((p (plist-get node :parent)) found (seen 0))
+    (while (and (stringp p) (not found) (< (cl-incf seen) 1000))
+      (let ((pn (gethash p byid)))
+        (setq found (equal (plist-get pn :type) "frame")
+              p (plist-get pn :parent))))
+    found))
+
 (defun org-presi--collect ()
   "Return a list of node plists describing the current buffer."
   (clrhash org-presi--sources)
@@ -791,9 +802,14 @@ IDs to titles.  Return (NODES . NOTES), NODES in order; each node carries
              (org-presi--walk (point-min) (point-max) nil 0 nil (list 0) titles)))
          (nodes (car r))
          (notes (reverse (cdr r))))
-    (setq org-presi--order
-          (mapcar (lambda (n) (cons (plist-get n :id) (seq-contains-p (plist-get n :tags) "hidden")))
-                  nodes))
+    ;; steps: not :hidden: nodes, nor the content of frames (shown with the frame)
+    (let ((byid (make-hash-table :test 'equal)))
+      (dolist (n nodes) (puthash (plist-get n :id) n byid))
+      (setq org-presi--order
+            (mapcar (lambda (n) (cons (plist-get n :id)
+                                      (or (seq-contains-p (plist-get n :tags) "hidden")
+                                          (org-presi--in-frame-p n byid))))
+                    nodes)))
     (dolist (n nodes)
       (let* ((base (plist-get n :base))
              ;; an embed node shows the text of its target: use that map
@@ -934,7 +950,7 @@ Returns a hash table mapping upper-case names (\"PS_BG\") to strings."
         (error "Embedded content cannot be changed this way – edit it in %s"
                (buffer-name (marker-buffer m))))
       (setq id (org-presi--inner-id id)))
-    (when (seq-some (lambda (k) (org-presi--embedded-p (plist-get op k))) '(:target :parent :after))
+    (when (seq-some (lambda (k) (org-presi--embedded-p (plist-get op k))) '(:target :parent :after :before))
       (error "Embedded content (from another file) cannot be connected this way"))
     (with-current-buffer (if m (marker-buffer m) org-presi--buffer)
       (pcase kind
@@ -1141,8 +1157,12 @@ edge is hidden, show it again."
 
 (defun org-presi--move-node (id op)
   "Move the subtree of node ID under `:parent' of OP (nil = top level).
+With `:before' or `:after' (a node id) it goes right before or after that
+heading instead, at its level (reordering, e.g. inside a frame).
 The new position, scale and rotation in OP are written to the moved heading."
-  (let ((parent (plist-get op :parent)))
+  (let ((parent (plist-get op :parent))
+        (sibling (or (plist-get op :before) (plist-get op :after)))
+        (before (stringp (plist-get op :before))))
     (unless (org-presi--goto-id id) (error "Unknown node %s" id))
     (unless (equal (org-get-heading t t t t) (plist-get op :base))
       (error "Conflict: the node was changed in Emacs in the meantime"))
@@ -1150,13 +1170,20 @@ The new position, scale and rotation in OP are written to the moved heading."
            (beg (line-beginning-position))
            (end (save-excursion (org-end-of-subtree t t) (point)))
            level tree)
-      (when (stringp parent)
+      (cond
+       ((stringp sibling)
+        (unless (org-presi--goto-id sibling) (error "Unknown node %s" sibling))
+        (when (and (>= (point) beg) (< (point) end))
+          (error "A node cannot be moved next to itself or into its own subtree"))
+        (setq sibling (org-id-get-create))
+        (setq level (org-current-level)))
+       ((stringp parent)
         (unless (org-presi--goto-id parent) (error "Unknown node %s" parent))
         (when (and (>= (point) beg) (< (point) end))
           (error "A node cannot be moved into its own subtree"))
         ;; make the parent addressable after the cut
         (setq parent (org-id-get-create))
-        (setq level (1+ (org-current-level))))
+        (setq level (1+ (org-current-level)))))
       ;; Recompute: adding an ID above may have shifted the subtree.
       (org-presi--goto-id real-id)
       (setq beg (line-beginning-position)
@@ -1164,10 +1191,14 @@ The new position, scale and rotation in OP are written to the moved heading."
             tree (buffer-substring beg end))
       (unless (string-suffix-p "\n" tree) (setq tree (concat tree "\n")))
       (delete-region beg end)
-      (if (stringp parent)
-          (progn (org-presi--goto-id parent) (org-end-of-subtree t t))
-        (goto-char (point-max))
-        (setq level 1))
+      (cond
+       ((stringp sibling)
+        (org-presi--goto-id sibling)
+        (if before (beginning-of-line) (org-end-of-subtree t t)))
+       ((stringp parent)
+        (org-presi--goto-id parent) (org-end-of-subtree t t))
+       (t (goto-char (point-max))
+          (setq level 1)))
       (unless (bolp) (insert "\n"))
       (let ((at (point)))
         (insert tree)

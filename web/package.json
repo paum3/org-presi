@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && vite build --mode static",
     "check": "tsc --noEmit",
-    "test": "esbuild test/org.test.ts --bundle --platform=node --outfile=node_modules/.cache/org.test.cjs --log-level=warning && node node_modules/.cache/org.test.cjs"
+    "test": "esbuild test/org.test.ts --bundle --platform=node --outfile=node_modules/.cache/org.test.cjs --log-level=warning && node node_modules/.cache/org.test.cjs && esbuild test/frame.test.ts --bundle --platform=node --outfile=node_modules/.cache/frame.test.cjs --log-level=warning && node node_modules/.cache/frame.test.cjs"
   },
   "dependencies": {
     "@tiptap/core": "^3.35.3",

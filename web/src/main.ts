@@ -6,6 +6,7 @@ import { Xf, clamp, compose, rad, toLocal } from './geometry';
 import type { BoardMsg, FocusMsg, PNode, State } from './types';
 import { createOrgEditor, OrgEditor } from './editor';
 import { flipPdf, mountPdf, pdfUrl } from './pdf';
+import { layoutFrame, type LItem, type Opt } from './frame';
 
 // ---------------------------------------------------------------- DOM
 
@@ -43,6 +44,17 @@ const overrides = new Map<string, Override>();
 /** Sizes set with the resize handles and not yet confirmed by Emacs. */
 const sizeOverrides = new Map<string, { w: number; h: number | null; seq: number }>();
 let auto = new Map<string, { x: number; y: number }>();
+/** Local transform of nodes inside a frame, computed by the frame layout. */
+const frameXf = new Map<string, Xf>();
+/** CSS width chosen by the frame layout for nodes without PS_W. */
+const layoutW = new Map<string, number>();
+/** CSS size of frames, from their content. */
+const frameSize = new Map<string, { w: number; h: number }>();
+/** Previous arrangement of each frame (it stays unless a much better one appears). */
+const frameSig = new Map<string, string>();
+/** Size of a node at a CSS width, as seen up close (cache of measureNode). */
+const measured = new Map<string, Map<string, { w: number; h: number }>>();
+let framesDirty = true;
 let path: string[] = [];
 let step = -1;
 let selected: string | null = null;
@@ -64,6 +76,9 @@ const cam = new Camera(viewport, world, () => updateLOD());
 // ---------------------------------------------------------------- geometry
 
 const defaultWidth = (n: PNode) => n.w ?? (n.type === 'frame' ? 1600 : n.media ? 480 : 360);
+/** CSS width of a node: being resized, PS_W, from the frame layout, or the default. */
+const nodeWidth = (n: PNode) =>
+  sizeOverrides.get(n.id)?.w ?? n.w ?? frameSize.get(n.id)?.w ?? layoutW.get(n.id) ?? defaultWidth(n);
 
 /** Positions for nodes that have no PS_X / PS_Y yet. */
 function autoPositions(list: PNode[]) {
@@ -85,6 +100,9 @@ function autoPositions(list: PNode[]) {
 
 function localXf(n: PNode): Xf {
   const o = overrides.get(n.id)?.xf ?? {};
+  const f = frameXf.get(n.id);
+  // Inside a frame the layout decides; a node being dragged follows the pointer.
+  if (f) return drag?.nodeId === n.id ? { ...f, x: o.x ?? f.x, y: o.y ?? f.y } : f;
   const a = auto.get(n.id) ?? { x: 0, y: 0 };
   return {
     x: o.x ?? n.x ?? a.x,
@@ -122,6 +140,141 @@ function halfSize(id: string) {
   sz ??= { w: 360, h: 200 };
   const s = worldXf.get(id)!.s;
   return { w: (sz.w * s) / 2, h: (sz.h * s) / 2 };
+}
+
+// ---------------------------------------------------------------- frames
+
+const isFrame = (n: PNode | undefined) => n?.type === 'frame';
+let frameOfMemo = { structure: -1, map: new Map<string, string | null>() };
+/**
+ * The outermost frame that contains node `id` (the node itself excluded),
+ * or null. Everything inside a frame is laid out by it and shown with it
+ * in one step.
+ */
+function frameOf(id: string): string | null {
+  if (frameOfMemo.structure !== structure) frameOfMemo = { structure, map: new Map() };
+  const memo = frameOfMemo.map;
+  if (memo.has(id)) return memo.get(id)!;
+  let f: string | null = null;
+  const seen = new Set<string>();
+  for (let p = nodes.get(id)?.parent ?? null; p && !seen.has(p); p = nodes.get(p)?.parent ?? null) {
+    seen.add(p);
+    if (isFrame(nodes.get(p))) f = p;
+  }
+  memo.set(id, f);
+  return f;
+}
+
+/** Ask for a new frame layout on the next animation frame. */
+let framesRaf = 0;
+function relayoutFrames() {
+  framesDirty = true;
+  if (!framesRaf) framesRaf = requestAnimationFrame(() => { framesRaf = 0; layout(); });
+}
+
+/** Forget what was measured for a node (its content changed). */
+function forgetSize(id: string) {
+  measured.delete(id);
+  framesDirty = true;
+}
+
+/**
+ * Size of a node as seen up close (without the zoom classes), at CSS width
+ * w. With `head`, the height of its title and text alone (a frame without
+ * its minimum height).
+ */
+function measureNode(id: string, w: number, head = false) {
+  const el = els.get(id)!;
+  let c = measured.get(id);
+  if (!c) measured.set(id, (c = new Map()));
+  const key = `${head ? 'h' : ''}${w}`;
+  const hit = c.get(key);
+  if (hit) return hit;
+  const cls = el.className, width = el.style.width, minH = el.style.minHeight;
+  el.className = el.dataset.base ?? 'node';
+  el.style.width = `${w}px`;
+  if (head) el.style.minHeight = '';
+  const r = { w: el.offsetWidth, h: el.offsetHeight };
+  el.className = cls;
+  el.style.width = width;
+  el.style.minHeight = minH;
+  c.set(key, r);
+  return r;
+}
+
+/** Widths the layout may give a node without a fixed size (PS_W, PS_H). */
+const TEXT_WIDTHS = [260, 360, 480, 640];
+const MEDIA_WIDTHS = [360, 480, 640];
+
+/**
+ * Lay out the content of every frame (see frame.ts): the positions, scales
+ * and widths of all nodes inside it and the size of the frame. Nothing is
+ * written to the Org file.
+ */
+function layoutFrames() {
+  framesDirty = false;
+  const oldW = new Map([...layoutW, ...[...frameSize].map(([id, s]) => [id, s.w] as const)]);
+  frameXf.clear();
+  layoutW.clear();
+  frameSize.clear();
+  const kidsOf = new Map<string, PNode[]>();
+  for (const n of nodes.values()) {
+    if (!n.parent || !nodes.has(n.parent)) continue;
+    // hidden nodes are left out of the layout in the presentation
+    if (mode === 'present' && n.tags.includes('hidden')) continue;
+    if (!kidsOf.has(n.parent)) kidsOf.set(n.parent, []);
+    kidsOf.get(n.parent)!.push(n);
+  }
+  for (const list of kidsOf.values()) list.sort((a, b) => a.order - b.order);
+  const screen = fitArea(56);
+
+  const item = (n: PNode, top: boolean): LItem => {
+    const el = els.get(n.id)!;
+    const kids = (kidsOf.get(n.id) ?? []).filter((k) => els.has(k.id)).map((k) => item(k, false));
+    const s = top ? 1 : overrides.get(n.id)?.xf.s ?? n.scale ?? 1;
+    if (isFrame(n)) {
+      const pad = parseFloat(getComputedStyle(el).paddingLeft) || 0;
+      const so = sizeOverrides.get(n.id);
+      const minW = (so ? so.w : n.w) ?? 0;
+      return { id: n.id, s, opts: [], kids, box: { pad, minW, head: (w) => measureNode(n.id, Math.round(w), true).h } };
+    }
+    const so = sizeOverrides.get(n.id);
+    const free = !so && n.w == null && n.h == null && editing?.id !== n.id && !n.tags.includes('circle');
+    const widths = free ? (n.media ? MEDIA_WIDTHS : TEXT_WIDTHS) : [nodeWidth(n)];
+    // the node being edited keeps the size it has now
+    const opts: Opt[] = editing?.id === n.id
+      ? [{ w: el.offsetWidth, h: el.offsetHeight, cw: nodeWidth(n) }]
+      : widths.map((w) => ({ ...measureNode(n.id, w), cw: w }));
+    return { id: n.id, s, opts, kids };
+  };
+
+  for (const f of nodes.values()) {
+    if (!isFrame(f) || frameOf(f.id) || !els.has(f.id) || !kidsOf.get(f.id)?.length) continue;
+    const so = sizeOverrides.get(f.id);
+    const fw = so ? so.w : f.w;
+    const fh = so ? so.h : f.h;
+    const res = layoutFrame(item(f, true), screen, fw && fh ? { w: fw, h: fh } : null, frameSig.get(f.id));
+    frameSig.set(f.id, res.sig);
+    const self = { x: res.w / 2, y: res.h / 2, es: 1 };
+    for (const [id, p] of res.nodes) {
+      if (p.bh != null) frameSize.set(id, { w: p.cw, h: p.bh });
+      else if (nodes.get(id)!.w == null && !sizeOverrides.has(id)) layoutW.set(id, p.cw);
+      if (id === f.id) continue;
+      const parent = nodes.get(id)!.parent!;
+      const pp = parent === f.id ? self : res.nodes.get(parent)!;
+      frameXf.set(id, { x: (p.x - pp.x) / pp.es, y: (p.y - pp.y) / pp.es, s: p.es / pp.es, r: 0 });
+    }
+  }
+  // Apply the new widths (and the old ones that are no longer chosen).
+  for (const id of new Set([...oldW.keys(), ...layoutW.keys(), ...frameSize.keys()])) {
+    const n = nodes.get(id);
+    const el = els.get(id);
+    if (!n || !el || editing?.id === id) continue;
+    const fs = frameSize.get(id);
+    const so = sizeOverrides.get(id);
+    setNodeSize(el, nodeWidth(n), so ? so.h : fs ? fs.h : n.h);
+    sizes.set(id, fs ? { w: fs.w, h: fs.h } : measureNode(id, nodeWidth(n)));
+  }
 }
 
 // ---------------------------------------------------------------- rendering
@@ -194,6 +347,15 @@ const resizeObserver = new ResizeObserver((entries) => {
     if (!old || old.w !== w || old.h !== h) {
       sizes.set(id, { w, h });
       changed = true;
+      // Inside a frame: when the node seen up close is no longer what was
+      // measured (a picture loaded, a font arrived), lay the frame out again.
+      const n = nodes.get(id);
+      const known = measured.get(id)?.get(String(Math.round(parseFloat(el.style.width))));
+      if (n && !isFrame(n) && frameOf(id) && known && editing?.id !== id && drag?.nodeId !== id &&
+          !/\b(far|tiny)\b/.test(el.className) && (known.w !== w || known.h !== h)) {
+        forgetSize(id);
+        relayoutFrames();
+      }
     }
   }
   if (changed) {
@@ -228,7 +390,8 @@ function renderNode(n: PNode) {
   el.className = el.dataset.base;
   el.style.background = cssSafe(n.bg ?? '');
   el.style.color = cssSafe(n.fg ?? '');
-  setNodeSize(el, so?.w ?? defaultWidth(n), so ? so.h : n.h);
+  forgetSize(n.id);
+  setNodeSize(el, nodeWidth(n), so ? so.h : frameSize.get(n.id)?.h ?? n.h);
   const titleEl = el.querySelector('.title') as HTMLElement;
   // one inline box: a zoomed-out title is a flexbox, which would drop the
   // spaces between text and <b>/<i> items
@@ -242,10 +405,19 @@ function renderNode(n: PNode) {
   fitFont(n.id);
   // a picture inside the text changes what fits once it has loaded
   for (const img of body.querySelectorAll('img')) {
-    if (!img.complete) img.addEventListener('load', () => fitFont(n.id), { once: true });
+    if (!img.complete) img.addEventListener('load', () => loaded(n.id), { once: true });
   }
   for (const video of body.querySelectorAll('video')) {
-    if (video.readyState < 1) video.addEventListener('loadedmetadata', () => fitFont(n.id), { once: true });
+    if (video.readyState < 1) video.addEventListener('loadedmetadata', () => loaded(n.id), { once: true });
+  }
+}
+
+/** A picture or video in a node has loaded: its size has changed. */
+function loaded(id: string) {
+  fitFont(id);
+  if (frameOf(id) || isFrame(nodes.get(id))) {
+    forgetSize(id);
+    relayoutFrames();
   }
 }
 
@@ -296,7 +468,7 @@ function fitFont(id: string) {
     el.style.fontSize = `${px}px`;
     return el.offsetHeight <= h + 0.5 && el.scrollWidth <= el.clientWidth + 1;
   };
-  const w = so?.w ?? defaultWidth(n);
+  const w = nodeWidth(n);
   let lo = Math.max(6, w / MIN_FONT_RATIO);
   let hi = Math.max(lo, h);
   if (!fits(lo)) {
@@ -365,6 +537,7 @@ function renderMath(el: HTMLElement) {
 }
 
 function layout() {
+  if (framesDirty) layoutFrames();
   computeWorld();
   for (const [id, el] of els) {
     const xf = worldXf.get(id);
@@ -692,6 +865,7 @@ function edgePath(from: string, to: string, style: string, kind: 'cable' | 'link
 
 /** A child placed inside its parent's box (e.g. in a frame) needs no cable. */
 function insideParent(n: PNode) {
+  if (frameOf(n.id)) return true;
   const p = worldXf.get(n.parent!)!;
   const c = worldXf.get(n.id)!;
   const h = halfSize(n.parent!);
@@ -718,10 +892,33 @@ function drawEdges() {
 
 // ---------------------------------------------------------------- camera targets
 
+/**
+ * Margin around a zoomed-in node on its tighter side, in screen px.
+ * PS_MARGIN: pixels (40) or a percentage of the smaller window side (5%).
+ */
+function zoomMargin() {
+  const v = (settings.PS_MARGIN ?? '').trim();
+  const pc = /^(\d+(?:\.\d+)?)\s*%$/.exec(v);
+  if (pc) return (Math.min(cam.W, cam.H) * Number(pc[1])) / 100;
+  if (/^\d+(\.\d+)?(px)?$/.test(v)) return parseFloat(v);
+  return Math.min(cam.W, cam.H) * 0.05;
+}
+
+/** Screen area a zoomed-in node fills (the window minus the margin and toolbars). */
+function fitArea(topInset = 0) {
+  const m = zoomMargin();
+  return { w: Math.max(1, cam.W - 2 * m), h: Math.max(1, cam.H - topInset - 2 * m) };
+}
+
+/** What the camera was last sent to, so it can follow a change of the window size. */
+let camTarget: string | null = null;
+const OVERVIEW = '\u0000overview';
+
 function viewForNode(id: string, topInset = 0): View {
   const xf = worldXf.get(id)!;
   const h = halfSize(id);
-  const k = Math.min((cam.W * 0.82) / (2 * h.w), ((cam.H - topInset) * 0.86) / (2 * h.h));
+  const a = fitArea(topInset);
+  const k = Math.min(a.w / (2 * h.w), a.h / (2 * h.h));
   // Shift the view up so the node sits below toolbars covering the top.
   const d = -topInset / 2 / k;
   const r = (xf.r * Math.PI) / 180;
@@ -759,15 +956,25 @@ function overviewView(): View {
 
 function focusNode(id: string, animate = true) {
   if (!worldXf.has(id)) return;
+  camTarget = id;
   const v = viewForNode(id, editing?.id === id ? 110 : 56);
   animate ? cam.flyTo(v) : cam.set(v);
 }
 
 function overview(animate = true) {
+  camTarget = OVERVIEW;
   animate ? cam.flyTo(overviewView()) : cam.set(overviewView());
 }
 
 // ---------------------------------------------------------------- presentation path
+
+/**
+ * The steps of the presentation: the headings in Org order, without
+ * :hidden: ones and without the content of frames (shown with the frame).
+ */
+function presentationPath() {
+  return [...nodes.values()].filter((n) => !n.tags.includes('hidden') && !frameOf(n.id)).map((n) => n.id);
+}
 
 function goStep(i: number) {
   step = clamp(i, -1, path.length - 1);
@@ -792,8 +999,13 @@ function updateChrome() {
   const n = current ? nodes.get(current) : undefined;
   notesPanel.hidden = !opts.notes;
   if (opts.notes) {
+    // a frame: its notes and those of everything inside it
+    const inner = n && isFrame(n) && !frameOf(n.id)
+      ? [...nodes.values()].filter((m) => m.notes && frameOf(m.id) === n.id).sort((a, b) => a.order - b.order)
+      : [];
+    const more = inner.map((m) => `<h4>${titleHtml(m)}</h4>${m.notes}`).join('');
     notesPanel.innerHTML = n
-      ? `<h3>${titleHtml(n)}</h3>${n.notes || '<p class="muted">No notes.</p>'}`
+      ? `<h3>${titleHtml(n)}</h3>${n.notes || (more ? '' : '<p class="muted">No notes.</p>')}${more}`
       : '<p class="muted">Select a node.</p>';
     renderMath(notesPanel);
   }
@@ -802,8 +1014,12 @@ function updateChrome() {
 
 function setMode(m: Mode) {
   mode = m;
-  path = [...nodes.values()].filter((n) => !n.tags.includes('hidden')).map((n) => n.id);
+  path = presentationPath();
+  // hidden nodes inside frames are left out of the layout in the presentation
+  framesDirty = true;
+  layout();
   if (m === 'present') {
+    if (selected && frameOf(selected)) selected = frameOf(selected);
     const i = selected ? path.indexOf(selected) : -1;
     goStep(i);
   } else updateChrome();
@@ -884,18 +1100,26 @@ function applyState(s: State) {
     }
   }
   for (const n of s.nodes) renderNode(n);
+  framesDirty = true;
   auto = autoPositions(s.nodes);
-  path = s.nodes.filter((n) => !n.tags.includes('hidden')).map((n) => n.id);
+  path = presentationPath();
   if (step >= path.length) step = path.length - 1;
   document.title = s.title;
   const settingsKey = JSON.stringify(s.settings ?? {});
   applySettings(s);
   // A new theme (font) changes what fits into the boxes.
-  if (settingsKey !== lastSettingsKey) {
+  const settingsChanged = settingsKey !== lastSettingsKey;
+  if (settingsChanged) {
     lastSettingsKey = settingsKey;
     for (const id of els.keys()) fitFont(id);
+    measured.clear();
+    framesDirty = true;
   }
   layout();
+  // e.g. a new PS_MARGIN: the node the camera is on fills the window anew
+  if (settingsChanged && !firstState && camTarget && camTarget !== OVERVIEW && worldXf.has(camTarget)) {
+    focusNode(camTarget);
+  }
   updateChrome();
   setStatus(`${s.file} · v${s.version}`);
   if (firstState) {
@@ -908,7 +1132,7 @@ function onFocus(m: FocusMsg) {
   if (!opts.follow || !nodes.has(m.id)) return;
   selected = m.id;
   if (mode === 'present') {
-    const i = path.indexOf(m.id);
+    const i = path.indexOf(frameOf(m.id) ?? m.id);
     if (i >= 0) step = i;
   }
   focusNode(m.id);
@@ -998,6 +1222,22 @@ function fitBoard() {
   fits(lo);
 }
 window.addEventListener('resize', fitBoard);
+// A new window size: frames are arranged for its shape and the node the
+// camera is on (or the overview) fills the window again.
+let resizeRaf = 0;
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(resizeRaf);
+  resizeRaf = requestAnimationFrame(() => {
+    framesDirty = true;
+    layout();
+    if (camTarget === OVERVIEW) overview(false);
+    else if (camTarget && worldXf.has(camTarget)) focusNode(camTarget, false);
+  });
+});
+document.fonts?.ready.then(() => {
+  measured.clear();
+  relayoutFrames();
+});
 
 // ---------------------------------------------------------------- pointer interaction
 
@@ -1180,6 +1420,7 @@ viewport.addEventListener('pointermove', (e) => {
     fitFont(id);
     setStatus(`Size: ${Math.round(w)} × ${Math.round(h ?? el.offsetHeight)}`);
     viewport.classList.add('dragging');
+    if (frameOf(id) || isFrame(n)) forgetSize(id);
     layout();
     return;
   }
@@ -1204,6 +1445,12 @@ viewport.addEventListener('pointermove', (e) => {
       setDropTarget(null);
       setStatus('Moving without changing the parent (Shift: change parent)');
     }
+    if (!e.shiftKey && frameOf(drag.nodeId)) {
+      // Inside a frame the order decides the place: dropping on a sibling takes its place.
+      const t = siblingAt(drag.nodeId, e.clientX, e.clientY);
+      setDropTarget(t);
+      setStatus(t ? `Release: put it in place of “${plainTitle(nodes.get(t))}”` : 'Inside a frame the order sets the place – drop it on a sibling (Shift: change parent)');
+    }
     // Move the node (and with it its whole subtree) in world space.
     const n = nodes.get(drag.nodeId)!;
     const d = cam.screenDelta(dx, dy);
@@ -1214,6 +1461,7 @@ viewport.addEventListener('pointermove', (e) => {
     layout();
   } else {
     cam.panBy(e.movementX, e.movementY);
+    camTarget = null;
   }
 });
 
@@ -1255,6 +1503,7 @@ viewport.addEventListener('pointerup', (e) => {
       updateChrome();
       const n = nodes.get(d.nodeId);
       if (n && d.reparent !== undefined && d.reparent !== n.parent) moveNode(n.id, d.reparent);
+      else if (n && frameOf(n.id)) reorder(n, target);
       else commitTransform(d.nodeId, ['x', 'y']);
     }
     return;
@@ -1290,8 +1539,14 @@ viewport.addEventListener('pointerup', (e) => {
   lastClick = { id: d.nodeId, t: now };
   selected = d.nodeId;
   if (mode === 'present') {
-    const i = path.indexOf(d.nodeId);
-    if (i >= 0) goStep(i);
+    const f = frameOf(d.nodeId);
+    const i = path.indexOf(f ?? d.nodeId);
+    if (f && i >= 0) {
+      // A node inside a frame: a closer look; the step stays the frame.
+      step = i;
+      focusNode(d.nodeId);
+      updateChrome();
+    } else if (i >= 0) goStep(i);
   } else {
     if (opts.follow) sendOp({ op: 'goto', id: d.nodeId });
     updateChrome();
@@ -1322,6 +1577,7 @@ viewport.addEventListener(
       if (e.shiftKey) xf.s = clamp(cur.s * Math.exp(-delta * 0.0015), 0.01, 100);
       else xf.r = Math.round(cur.r + Math.sign(delta) * 2);
       overrides.set(n.id, { xf, seq: Infinity });
+      if (frameOf(n.id) || isFrame(n)) framesDirty = true;
       layout();
       const pending = pendingWheel.get(n.id) ?? { timer: 0, keys: new Set<keyof Xf>() };
       pending.keys.add(e.shiftKey ? 's' : 'r');
@@ -1335,6 +1591,7 @@ viewport.addEventListener(
     }
     const speed = e.ctrlKey ? 0.01 : 0.0015; // ctrlKey: trackpad pinch
     cam.zoomAt(e.clientX, e.clientY, Math.exp(-delta * speed));
+    camTarget = null;
   },
   { passive: false },
 );
@@ -1637,7 +1894,8 @@ function freeSpot(parent: string | null, x: number, y: number, s: number, dir: '
   return { x, y };
 }
 
-async function createNode(spec: { parent: string | null; after?: string; x: number; y: number; scale?: number }) {
+/** Without x / y the node goes into a frame, which places it itself. */
+async function createNode(spec: { parent: string | null; after?: string; x?: number; y?: number; scale?: number }) {
   if (mode !== 'edit') return;
   if (editing) {
     await saveEdit();
@@ -1653,8 +1911,8 @@ async function createNode(spec: { parent: string | null; after?: string; x: numb
     order: (after ?? parent)?.order ?? nodes.size + 1,
     title: NEW_TITLE,
     tags: [],
-    x: round(spec.x),
-    y: round(spec.y),
+    x: spec.x == null ? null : round(spec.x),
+    y: spec.y == null ? null : round(spec.y),
     scale: spec.scale ?? null,
     rot: null,
     w: null,
@@ -1680,7 +1938,7 @@ async function createNode(spec: { parent: string | null; after?: string; x: numb
   const ok = await sendOp({
     op: 'create', id, seq: mine, title: NEW_TITLE,
     parent: spec.after ? undefined : spec.parent ?? undefined,
-    after: spec.after, x: n.x, y: n.y, scale: spec.scale,
+    after: spec.after, x: n.x ?? undefined, y: n.y ?? undefined, scale: spec.scale,
   });
   if (!ok) {
     pendingCreates.delete(id);
@@ -1701,6 +1959,7 @@ function createChild() {
   const p = selected ? nodes.get(selected) : undefined;
   if (!p) return setStatus('Select a node first', true);
   if (p.ext) return setStatus(EXT_MSG, true);
+  if (isFrame(p) || frameOf(p.id)) return createNode({ parent: p.id });
   const kids = [...nodes.values()].filter((n) => n.parent === p.id).map(localXf);
   if (kids.length) {
     const last = kids.reduce((a, b) => (b.x > a.x ? b : a));
@@ -1717,6 +1976,7 @@ function createSibling() {
   const sib = selected ? nodes.get(selected) : undefined;
   if (!sib) return setStatus('Select a node first', true);
   if (sib.ext) return setStatus(EXT_MSG, true);
+  if (frameOf(sib.id)) return createNode({ parent: sib.parent, after: sib.id });
   const l = localXf(sib);
   const w = sizes.get(sib.id)?.w ?? 360;
   const pos = freeSpot(sib.parent, l.x + (w + 80) * l.s, l.y, l.s, 'x');
@@ -1726,9 +1986,8 @@ function createSibling() {
 /** New node at a world point: top-level, or inside a frame. */
 function createAt(p: { x: number; y: number }, frameId: string | null) {
   if (frameId) {
-    const f = worldXf.get(frameId)!;
-    const local = toLocal(f, p.x, p.y);
-    createNode({ parent: frameId, x: local.x, y: local.y, scale: niceScale(f.s) });
+    // the frame places it (as its last child)
+    createNode({ parent: frameId });
   } else {
     createNode({ parent: null, x: p.x, y: p.y, scale: niceScale(1) });
   }
@@ -1970,6 +2229,32 @@ async function arrange(ask = true, request?: number) {
   }
   setStatus(`Arranged ${to.size} nodes (undo in Emacs reverts it)`);
   overview();
+}
+
+/** The sibling of node `id` under a screen point (or the sibling a node there belongs to). */
+function siblingAt(id: string, x: number, y: number) {
+  const parent = nodes.get(id)?.parent;
+  for (let t = nodeAt(x, y, descendants(id)); t; t = nodes.get(t)?.parent ?? null) {
+    if (t === parent) return null;
+    if (nodes.get(t)?.parent === parent) return t;
+  }
+  return null;
+}
+
+/**
+ * A node inside a frame dropped on sibling `target`: it takes its place in
+ * the Org order (and so in the frame). Elsewhere it goes back.
+ */
+async function reorder(n: PNode, target: string | null) {
+  overrides.delete(n.id);
+  layout();
+  const t = target ? nodes.get(target) : undefined;
+  if (!t || t.parent !== n.parent || t.id === n.id) return;
+  if (n.ext || t.ext) return setStatus(EXT_MSG, true);
+  const where = t.order < n.order ? { before: t.id } : { after: t.id };
+  if (await sendOp({ op: 'move', id: n.id, parent: n.parent, base: n.title, seq: ++seq, ...where })) {
+    setStatus(`“${plainTitle(n)}” moved ${'before' in where ? 'before' : 'after'} “${plainTitle(t)}”`);
+  }
 }
 
 /** Move a subtree under a new parent, keeping it where it is on the canvas. */
